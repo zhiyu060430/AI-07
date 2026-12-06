@@ -1001,7 +1001,9 @@ def simulation_video_file(id: str, index: int, user=Depends(current_user), db=De
         try:
             encoded = encode_video_file(root, index, blender=blender)
         except (FileNotFoundError, subprocess.CalledProcessError, ValueError) as exc:
-            raise HTTPException(503, f"按需生成 MP4 失败（请确认服务已配置 Blender）：{exc}") from exc
+            raise HTTPException(
+                503, f"按需生成 MP4 失败（请确认服务已配置 Blender）：{exc}"
+            ) from exc
         item.update(encoded)
         write_json(report_path, report)
     path = resolve_artifact(root, item["file"])
@@ -1417,7 +1419,7 @@ def evaluate(project: str, data: dict, user=Depends(current_user), db=Depends(db
         viewpoint = data["viewpoint"]
         if job.project_id != project or job.kind != "video" or job.status != "succeeded":
             raise ValueError("请选择同项目已完成的 FDS 视频作业及实际机位")
-        video_report = simulation_video_report(job.id, user, db)
+        video_report = simulation_video_report(job.id, user=user, db=db)
         video = next(
             (item for item in video_report["videos"] if item["viewpoint"] == viewpoint), None
         )

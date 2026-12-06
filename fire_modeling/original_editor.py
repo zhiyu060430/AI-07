@@ -286,8 +286,12 @@ def run_original(config, root, generation, blender="blender", encode_mp4: bool =
                                         {
                                             "schema": "ai07.simulation-video.v1",
                                             "status": "rendering",
-                                            "completed": sum(len(v["timeline"]) for v in videos) + len(timeline),
-                                            "total": len(weathers) * len(views) * generation["count"] * frames,
+                                            "completed": sum(len(v["timeline"]) for v in videos)
+                                            + len(timeline),
+                                            "total": len(weathers)
+                                            * len(views)
+                                            * generation["count"]
+                                            * frames,
                                             "videos": [
                                                 *videos,
                                                 {
@@ -328,7 +332,11 @@ def run_original(config, root, generation, blender="blender", encode_mp4: bool =
                             check=True,
                             timeout=180,
                         )
-                        encoded_meta = {"file": output.name, "sha256": sha256(output), "mp4_ready": True}
+                        encoded_meta = {
+                            "file": output.name,
+                            "sha256": sha256(output),
+                            "mp4_ready": True,
+                        }
                     else:
                         encoded_meta = {"file": None, "sha256": None, "mp4_ready": False}
                     videos.append(

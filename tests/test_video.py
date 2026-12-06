@@ -174,5 +174,82 @@ def test_original_editor_streams_live_frames_and_resolves_relative_paths(tmp_pat
     assert final_live["completed"] == 2
     assert len(final_live["videos"][0]["timeline"]) == 2
     entry = final_live["videos"][0]["timeline"][0]
-    assert _resolve_video_frame_path(tmp_path, entry, "image") == (raw / "frames/rgb/v0_l0_f000.png").resolve()
-    assert _resolve_video_frame_path(tmp_path, entry, "mask") == (raw / "frames/mask/v0_l0_f000_flame_0001.png").resolve()
+    assert (
+        _resolve_video_frame_path(tmp_path, entry, "image")
+        == (raw / "frames/rgb/v0_l0_f000.png").resolve()
+    )
+    assert (
+        _resolve_video_frame_path(tmp_path, entry, "mask")
+        == (raw / "frames/mask/v0_l0_f000_flame_0001.png").resolve()
+    )
+
+
+def test_streaming_error_timeout_and_frame_path_validation(tmp_path, monkeypatch):
+    import subprocess
+
+    from fastapi import HTTPException
+    import pytest
+
+    from fire_modeling import original_editor
+    from platform_api.app import _resolve_video_frame_path
+
+    raw = tmp_path / "original-0"
+    video_dir = tmp_path / "video"
+    (raw / "frames/rgb").mkdir(parents=True)
+    (raw / "frames/mask").mkdir(parents=True)
+    video_dir.mkdir(parents=True)
+
+    class FailProc:
+        def poll(self):
+            return 2
+
+    monkeypatch.setattr(original_editor.subprocess, "Popen", lambda cmd: FailProc())
+    with pytest.raises(subprocess.CalledProcessError):
+        original_editor._run_blender_streaming(
+            ["blender"], raw, video_dir, 0, ["晴"], ["侧视"], 1, 1, []
+        )
+
+    killed = []
+
+    class HangProc:
+        def __init__(self):
+            self.alive = True
+
+        def poll(self):
+            return None if self.alive else -9
+
+        def kill(self):
+            killed.append(True)
+            self.alive = False
+
+        def wait(self):
+            return -9
+
+    monkeypatch.setattr(original_editor.subprocess, "Popen", lambda cmd: HangProc())
+    with pytest.raises(subprocess.TimeoutExpired):
+        original_editor._run_blender_streaming(
+            ["blender"], raw, video_dir, 0, ["晴"], ["侧视"], 1, 1, [], timeout=-1
+        )
+    assert killed == [True]
+
+    with pytest.raises(HTTPException) as exc_bounds:
+        _resolve_video_frame_path(tmp_path, {"file": "../../escape.png"}, "image")
+    assert exc_bounds.value.status_code == 400
+
+    with pytest.raises(HTTPException) as exc_missing:
+        _resolve_video_frame_path(tmp_path, {"file": "missing.png"}, "image")
+    assert exc_missing.value.status_code == 404
+
+    img = raw / "frames/rgb/only_rgb.png"
+    img.write_bytes(b"png")
+    with pytest.raises(HTTPException) as exc_mask:
+        _resolve_video_frame_path(
+            tmp_path, {"file": "../original-0/frames/rgb/only_rgb.png"}, "mask"
+        )
+    assert exc_mask.value.status_code == 404
+
+    with pytest.raises(HTTPException) as exc_kind:
+        _resolve_video_frame_path(
+            tmp_path, {"file": "../original-0/frames/rgb/only_rgb.png"}, "other"
+        )
+    assert exc_kind.value.status_code == 400

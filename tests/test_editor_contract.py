@@ -151,7 +151,6 @@ def test_objects_can_be_placed_near_or_on_origin_without_shaft_error():
     assert "IGNITION_" in text  # auto-ignited when covering origin
 
 
-
 def test_wide_small_flame_template_reproduces_the_screened_configuration():
     from fire_modeling.scene_templates import WIDE_SMALL_FLAME_SCENE, build_template
 

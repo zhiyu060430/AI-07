@@ -208,8 +208,10 @@ def test_fds_mantaflow_scene_helpers(tmp_path, monkeypatch):
         return orig_import(name, *args, **kwargs)
 
     monkeypatch.setattr(builtins, "__import__", _import_bmesh)
-    assert fds_mantaflow_scene._ember_particles(bpy, scene, [], 28) == []
-    embers = fds_mantaflow_scene._ember_particles(bpy, scene, [{"location": (1.0, 1.0, 0.2)}], 28)
+    assert fds_mantaflow_scene._ember_particles(bpy, scene, [], 2, 28) == []
+    embers = fds_mantaflow_scene._ember_particles(
+        bpy, scene, [{"location": (1.0, 1.0, 0.2)}], 2, 28
+    )
     assert len(embers) == 1
     assert (
         fds_mantaflow_scene._precipitation_particles(bpy, scene, "clear", (4, 4, 3), [0, 0], 28)

@@ -151,6 +151,69 @@ def _add_fluid_collider(obj):
     mod.effector_settings.surface_distance = 0.0
 
 
+def _match_emitter_to_fuels(
+    emitter: dict, fuel_objects: list[dict], margin: float = 0.08
+) -> list[dict]:
+    """Match an FDS active fire zone to combustible scene objects whose volume overlaps the fire core."""
+    if not fuel_objects:
+        return []
+    bounds = emitter.get("bounds_m")
+    if not bounds or len(bounds) != 6:
+        return []
+    bx0, bx1, by0, by1, bz0, bz1 = [float(v) for v in bounds]
+    loc = emitter.get("location") or [(bx0 + bx1) / 2, (by0 + by1) / 2, bz0]
+    # Focus vertical matching on the lower combustion core so upper plume tails do not
+    # ignite uninvolved objects sitting above a burning fuel unless their lower bulk overlaps.
+    core_z_max = min(bz1, max(bz0 + 0.55, float(loc[2]) + 0.65))
+    matched = []
+    for fuel in fuel_objects:
+        lo = fuel["lo"]
+        hi = fuel["hi"]
+        ix = max(0.0, min(bx1 + margin, hi[0]) - max(bx0 - margin, lo[0]))
+        iy = max(0.0, min(by1 + margin, hi[1]) - max(by0 - margin, lo[1]))
+        iz = max(0.0, min(core_z_max, hi[2]) - max(bz0, lo[2]))
+        inter_vol = ix * iy * iz
+        if inter_vol <= 0.0:
+            continue
+        fuel_vol = max(
+            1e-6,
+            (hi[0] - lo[0]) * (hi[1] - lo[1]) * (hi[2] - lo[2]),
+        )
+        overlap_ratio = inter_vol / fuel_vol
+        if overlap_ratio >= 0.15 or (overlap_ratio >= 0.08 and inter_vol >= 0.04):
+            matched.append((overlap_ratio, inter_vol, fuel))
+    matched.sort(key=lambda item: (item[0], item[1]), reverse=True)
+    return [item[2] for item in matched]
+
+
+def _create_surface_emitter_object(bpy, scene, name: str, fuels: list[dict]):
+    """Build a hidden world-space mesh combining the matched combustible objects' geometry."""
+    import bmesh
+
+    bpy.context.view_layer.update()
+    bm = bmesh.new()
+    for fuel in fuels:
+        for src in fuel.get("meshes") or []:
+            if src.type != "MESH" or src.data is None:
+                continue
+            mesh_copy = src.data.copy()
+            try:
+                mesh_copy.transform(src.matrix_world)
+                bm.from_mesh(mesh_copy)
+            finally:
+                bpy.data.meshes.remove(mesh_copy)
+    if len(bm.verts) == 0:
+        bm.free()
+        return None
+    flow_mesh = bpy.data.meshes.new(name)
+    bm.to_mesh(flow_mesh)
+    bm.free()
+    flow_obj = bpy.data.objects.new(name, flow_mesh)
+    scene.collection.objects.link(flow_obj)
+    flow_obj.hide_render = True
+    return flow_obj
+
+
 def _ember_particles(bpy, scene, emitters: list[dict], warmup: int, total_frames: int):
     """Hot embers and ash rising from active FDS fire zones, tagged with ember AOV."""
     if not emitters:
@@ -408,6 +471,7 @@ def main(job_path: str):
     resolved = None
     custom_lights = []
     solids = []
+    fuel_objects = []
     snow_objects = []
     lx, ly, lz = [float(v) for v in c["room_size_m"]]
     x, y = [float(v) for v in c["fire_center_m"]]
@@ -536,14 +600,11 @@ def main(job_path: str):
                 snow_objects.append(cap)
         packages = p.normalize_placements(spec, editor["placements"], editor["origin_fuel"])
         for index, item in enumerate(packages):
-            solids.append(
-                (
-                    f"object_{index}",
-                    [item["center"][k] - item["size"][k] / 2 for k in range(3)],
-                    [item["center"][k] + item["size"][k] / 2 for k in range(3)],
-                )
-            )
+            fuel_lo = [item["center"][k] - item["size"][k] / 2 for k in range(3)]
+            fuel_hi = [item["center"][k] + item["size"][k] / 2 for k in range(3)]
+            solids.append((f"object_{index}", fuel_lo, fuel_hi))
             path = Path(item["asset_path"]) if item["asset_path"] else None
+            fuel_meshes = []
             if path and path.is_file():
                 before = set(bpy.data.objects)
                 bpy.ops.import_scene.gltf(filepath=str(path))
@@ -568,11 +629,23 @@ def main(job_path: str):
                             obj.location -= (lo + hi) / 2
                     group.location = item["center"]
                     group.rotation_euler[2] = item["yaw"]
-                    for m in meshes:
-                        _add_fluid_collider(m)
+                    fuel_meshes = meshes
             else:
-                obj = make_box(f"fuel_box_{index}", item["center"], item["size"], wall_mat, True)
+                obj = make_box(f"fuel_box_{index}", item["center"], item["size"], wall_mat, False)
                 obj.rotation_euler[2] = item["yaw"]
+                fuel_meshes = [obj]
+            if fuel_meshes:
+                fuel_objects.append(
+                    {
+                        "index": index,
+                        "name": str(item.get("name") or f"object_{index}"),
+                        "lo": fuel_lo,
+                        "hi": fuel_hi,
+                        "center": [float(v) for v in item["center"]],
+                        "size": [float(v) for v in item["size"]],
+                        "meshes": fuel_meshes,
+                    }
+                )
         custom_lights = resolved["lights"]
     elif indoor:
         make_box("left_wall", (-0.06, ly / 2, lz / 2), (0.1, ly, lz), wall_mat, True)
@@ -584,9 +657,7 @@ def main(job_path: str):
     all_case_frames = (case_features or {}).get("frames") or [frame_feature]
     has_timeline = len(all_case_frames) > 1
     warmup = 2 if has_timeline else WARMUP_FRAMES
-    sim_frames = (
-        max(24, min(64, len(all_case_frames) * 2)) if has_timeline else SIM_FRAMES
-    )
+    sim_frames = max(24, min(64, len(all_case_frames) * 2)) if has_timeline else SIM_FRAMES
     total_frames = warmup + sim_frames
     emitters_spec = (
         (bake_mapping.get("case_emitters") or bake_mapping["emitters"]) if job["positive"] else []
@@ -634,26 +705,69 @@ def main(job_path: str):
 
     first_fire_frame = warmup
     default_keyframes = mapping["timeline_keyframes"]
+    burning_fuel_indices: set[int] = set()
+    emitter_modes: list[dict] = []
+    ember_emitters: list[dict] = []
     for idx, em in enumerate(emitters_spec):
-        fp = em.get("footprint_xy") or [float(em["radius_m"]) * 2.0, float(em["radius_m"]) * 2.0]
-        fw_e = max(0.16, float(fp[0]))
-        fd_e = max(0.16, float(fp[1]))
-        fh_e = max(0.05, float(em.get("emitter_height_m", 0.08)))
-        bpy.ops.mesh.primitive_cylinder_add(
-            vertices=16, radius=0.5, depth=1.0, location=tuple(em["location"])
-        )
-        flow_obj = bpy.context.active_object
-        flow_obj.name = f"fds_inflow_{idx}"
-        flow_obj.dimensions = (fw_e, fd_e, fh_e)
-        bpy.ops.object.transform_apply(location=False, rotation=False, scale=True)
-        flow_obj.hide_render = True
+        matched_fuels = _match_emitter_to_fuels(em, fuel_objects)
+        flow_obj = None
+        is_surface_emitter = False
+        if matched_fuels:
+            flow_obj = _create_surface_emitter_object(
+                bpy, scene, f"fds_surface_inflow_{idx}", matched_fuels
+            )
+            if flow_obj is not None:
+                is_surface_emitter = True
+                for fuel in matched_fuels:
+                    burning_fuel_indices.add(fuel["index"])
+                top_z = max(float(f["hi"][2]) for f in matched_fuels)
+                cx = sum(float(f["center"][0]) for f in matched_fuels) / len(matched_fuels)
+                cy = sum(float(f["center"][1]) for f in matched_fuels) / len(matched_fuels)
+                sx_e = max(float(f["hi"][0]) for f in matched_fuels) - min(
+                    float(f["lo"][0]) for f in matched_fuels
+                )
+                sy_e = max(float(f["hi"][1]) for f in matched_fuels) - min(
+                    float(f["lo"][1]) for f in matched_fuels
+                )
+                ember_emitters.append(
+                    {
+                        **em,
+                        "location": [cx, cy, max(0.05, top_z - 0.05)],
+                        "footprint_xy": [max(0.16, sx_e), max(0.16, sy_e)],
+                    }
+                )
+                emitter_modes.append(
+                    {
+                        "index": idx,
+                        "mode": "fuel_surface",
+                        "fuels": [f["name"] for f in matched_fuels],
+                    }
+                )
+        if flow_obj is None:
+            fp = em.get("footprint_xy") or [
+                float(em["radius_m"]) * 2.0,
+                float(em["radius_m"]) * 2.0,
+            ]
+            fw_e = max(0.16, float(fp[0]))
+            fd_e = max(0.16, float(fp[1]))
+            fh_e = max(0.05, float(em.get("emitter_height_m", 0.08)))
+            bpy.ops.mesh.primitive_cylinder_add(
+                vertices=16, radius=0.5, depth=1.0, location=tuple(em["location"])
+            )
+            flow_obj = bpy.context.active_object
+            flow_obj.name = f"fds_inflow_{idx}"
+            flow_obj.dimensions = (fw_e, fd_e, fh_e)
+            bpy.ops.object.transform_apply(location=False, rotation=False, scale=True)
+            flow_obj.hide_render = True
+            ember_emitters.append(em)
+            emitter_modes.append({"index": idx, "mode": "fallback_cylinder", "fuels": []})
         mod = flow_obj.modifiers.new("fire_flow", "FLUID")
         mod.fluid_type = "FLOW"
         fs = mod.flow_settings
         fs.flow_type = "BOTH"
         fs.flow_behavior = "INFLOW"
         fs.density = 0.0
-        fs.surface_distance = 0.5
+        fs.surface_distance = 0.75 if is_surface_emitter else 0.5
         if hasattr(fs, "volume_density"):
             fs.volume_density = 0.0
         fs.smoke_color = smoke_rgb
@@ -661,7 +775,7 @@ def main(job_path: str):
         fs.velocity_coord = (
             float(mapping["wind_vector_m_s"][0]) * 0.25,
             float(mapping["wind_vector_m_s"][1]) * 0.25,
-            float(em["velocity_z"]),
+            float(em["velocity_z"]) * (0.75 if is_surface_emitter else 1.0),
         )
         base_fuel = float(em["fuel_amount"])
         base_temp = float(em["temperature"])
@@ -669,9 +783,10 @@ def main(job_path: str):
         active_frames = []
         for kf in em_keyframes:
             fr = max(1, min(total_frames, warmup + round(float(kf["fraction"]) * sim_frames)))
-            sx, sy = kf.get("scale_xy", [1.0, 1.0])
-            flow_obj.scale = (float(sx), float(sy), 1.0)
-            flow_obj.keyframe_insert(data_path="scale", frame=fr)
+            if not is_surface_emitter:
+                sx, sy = kf.get("scale_xy", [1.0, 1.0])
+                flow_obj.scale = (float(sx), float(sy), 1.0)
+                flow_obj.keyframe_insert(data_path="scale", frame=fr)
             fuel_val = base_fuel * float(kf["fuel_scale"])
             temp_val = base_temp * float(kf["temp_scale"])
             fs.fuel_amount = fuel_val
@@ -684,6 +799,13 @@ def main(job_path: str):
             first_fire_frame = min(active_frames)
         fs.fuel_amount = base_fuel
         fs.temperature = base_temp
+
+    # Non-burning furniture/objects stay as fluid colliders so plumes deflect around them,
+    # while burning fuel objects omit self-collision so surface flames rise cleanly.
+    for fuel in fuel_objects:
+        if fuel["index"] not in burning_fuel_indices:
+            for m in fuel["meshes"]:
+                _add_fluid_collider(m)
 
     wx, wy = mapping["wind_vector_m_s"]
     wind_mag = math.hypot(wx, wy)
@@ -727,7 +849,7 @@ def main(job_path: str):
     bake_sig = hashlib.sha256(
         json.dumps(
             {
-                "version": "v2_flat_plume",
+                "version": "v4_fuel_surface",
                 "case": case_digest,
                 "weather": job["weather"],
                 "resolution": resolution,
@@ -735,8 +857,10 @@ def main(job_path: str):
                 "positive": bool(job["positive"]),
                 "wind": bake_mapping["wind_vector_m_s"],
                 "flame_smoke": bake_mapping["flame_smoke"],
+                "emitter_modes": emitter_modes,
                 "emitters": [
-                    (e["location"], e.get("footprint_xy"), e.get("keyframes")) for e in emitters_spec
+                    (e["location"], e.get("footprint_xy"), e.get("keyframes"))
+                    for e in emitters_spec
                 ],
             },
             sort_keys=True,
@@ -776,7 +900,7 @@ def main(job_path: str):
 
     # Embers & weather particles stepped deterministically up to target frame.
     if job["positive"]:
-        _ember_particles(bpy, scene, emitters_spec, first_fire_frame, total_frames)
+        _ember_particles(bpy, scene, ember_emitters, first_fire_frame, total_frames)
     _precipitation_particles(
         bpy, scene, job["weather"], (lx, ly, lz), mapping["wind_vector_m_s"], total_frames
     )
@@ -787,9 +911,7 @@ def main(job_path: str):
     )
     t_end = max(t_end, float(c.get("duration_s", 10.0)), 1e-6)
     t_frac = float(frame_feature.get("time_s", t_end * 0.8)) / t_end
-    target_frame = max(
-        warmup, min(total_frames, warmup + round(t_frac * sim_frames))
-    )
+    target_frame = max(warmup, min(total_frames, warmup + round(t_frac * sim_frames)))
     for fr in range(1, target_frame + 1):
         scene.frame_set(fr)
 
@@ -1036,6 +1158,7 @@ def main(job_path: str):
             "active_fire_count": frame_feature.get("active_fire_count"),
         },
         "mantaflow_mapping": mapping,
+        "emitter_modes": emitter_modes,
         "controls": {"depth": "depth.png", "depth_m": "depth_m.exr"} if job.get("controls") else {},
         "mask": "emit_minus_ember_candidate_requires_review",
         "smoke_mask": "volume_scatter_minus_flame_candidate_requires_review",

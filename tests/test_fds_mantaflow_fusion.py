@@ -286,7 +286,9 @@ def test_blender_threads_and_cycles_gpu_auto_selection(monkeypatch):
 
 
 def test_smoke_layer_detection_skips_solid_ceiling_slab():
-    arrays, coords = _synthetic_3d_fields(peak_temp_c=380.0, soot_upper=0.0015, add_obstruction=False)
+    arrays, coords = _synthetic_3d_fields(
+        peak_temp_c=380.0, soot_upper=0.0015, add_obstruction=False
+    )
     # Top 2 z-slices completely filled by an indoor ceiling OBST (soot ~ 1.16 kg/m3, temp = 20 C).
     arrays["soot_kg_m3"][:, :, -2:] = 1.16
     arrays["temperature_c"][:, :, -2:] = 20.0
@@ -305,7 +307,9 @@ def test_smoke_layer_detection_skips_solid_ceiling_slab():
     cfg = SceneConfig(scene_type="indoor", room_size_m=(4.0, 4.0, 3.0)).to_dict()
     mapping = map_fds_to_mantaflow(feat, None, cfg, weather="clear")
     assert mapping["ceiling_smoke_layer"]["enabled"] is True
-    assert mapping["ceiling_smoke_layer"]["z_max_m"] == pytest.approx(feat["room_height_m"], abs=1e-3)
+    assert mapping["ceiling_smoke_layer"]["z_max_m"] == pytest.approx(
+        feat["room_height_m"], abs=1e-3
+    )
 
 
 def test_case_emitters_track_footprint_growth_and_secondary_spread():
@@ -373,3 +377,55 @@ def test_ignited_combustible_object_burns_top_and_sides():
     assert f"SURF_IDS='{surf_name}','{surf_name}','INERT'" in ign_line
 
 
+def test_match_emitter_to_fuels_attaches_to_burning_object_only():
+    from fire_modeling.fds_mantaflow_scene import _match_emitter_to_fuels
+
+    fuels = [
+        {
+            "index": 0,
+            "name": "盆栽",
+            "lo": [1.11, 0.95, 0.735],
+            "hi": [1.61, 1.45, 1.235],
+            "center": [1.36, 1.20, 0.985],
+            "size": [0.5, 0.5, 0.5],
+        },
+        {
+            "index": 1,
+            "name": "沙发",
+            "lo": [0.50, 2.10, 0.0],
+            "hi": [2.70, 3.00, 0.80],
+            "center": [1.60, 2.55, 0.40],
+            "size": [2.2, 0.9, 0.8],
+        },
+        {
+            "index": 2,
+            "name": "木桌",
+            "lo": [0.625, 0.905, 0.0],
+            "hi": [1.825, 1.605, 0.75],
+            "center": [1.225, 1.255, 0.375],
+            "size": [1.2, 0.7, 0.75],
+        },
+    ]
+
+    # Table burning with plume reaching above the potted plant: only table should match.
+    table_emitter = {
+        "location": [1.2662, 1.2476, 0.06],
+        "bounds_m": [0.3125, 2.1875, 0.5625, 1.9375, 0.0, 1.3125],
+    }
+    matched = _match_emitter_to_fuels(table_emitter, fuels)
+    assert [f["name"] for f in matched] == ["木桌"]
+
+    # Elevated ignition on the potted plant itself should match the plant.
+    plant_emitter = {
+        "location": [1.36, 1.20, 0.76],
+        "bounds_m": [1.05, 1.65, 0.90, 1.50, 0.70, 1.55],
+    }
+    matched_plant = _match_emitter_to_fuels(plant_emitter, fuels)
+    assert [f["name"] for f in matched_plant] == ["盆栽"]
+
+    # Open-floor fire away from furniture should return empty (falls back to cylinder).
+    floor_emitter = {
+        "location": [5.0, 4.5, 0.06],
+        "bounds_m": [4.6, 5.4, 4.1, 4.9, 0.0, 1.1],
+    }
+    assert _match_emitter_to_fuels(floor_emitter, fuels) == []
