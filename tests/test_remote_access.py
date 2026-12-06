@@ -11,7 +11,11 @@ def test_architect_admin_and_product_member_permissions(client, monkeypatch):
     assert client.get("/api/projects/ai07/users").status_code == 200
     researcher = client.post(
         "/api/projects/ai07/users",
-        json={"username": "researcher_member", "password": "test-password-123", "role": "researcher"},
+        json={
+            "username": "researcher_member",
+            "password": "test-password-123",
+            "role": "researcher",
+        },
     )
     assert researcher.status_code == 200
     assert client.post("/api/projects", json={"name": "Admin project"}).status_code == 200

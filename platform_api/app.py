@@ -86,6 +86,7 @@ def normalize_role(role: str | None, default: str = "researcher") -> str:
 def require_login_enabled() -> bool:
     return os.getenv("AI07_REQUIRE_LOGIN", "1") != "0"
 
+
 @asynccontextmanager
 async def lifespan(app):
     initialize()
@@ -242,17 +243,6 @@ def login_cookie(response, user, db):
     )
 
 
-@app.get("/api/auth")
-def auth(user=Depends(current_user), db=Depends(db_session)):
-    first = db.scalar(select(func.count()).select_from(User)) == 0
-    return {
-        "user": user_view(user),
-        "setup_required": first,
-        "require_login": os.getenv("AI07_REQUIRE_LOGIN") == "1",
-        "registration_open": first or os.getenv("AI07_MANAGED_ACCOUNTS") != "1",
-    }
-
-
 @app.post("/api/setup")
 def setup(data: dict, response: Response, db=Depends(db_session)):
     with setup_lock:
@@ -319,6 +309,7 @@ def register(data: dict, response: Response, db=Depends(db_session)):
     db.commit()
     return user_view(user)
 
+
 @app.post("/api/logout")
 def logout(request: Request, response: Response, db=Depends(db_session)):
     token = request.cookies.get("ai07_session", "")
@@ -361,6 +352,7 @@ def users(project: str, user=Depends(current_user), db=Depends(db_session)):
     access(db, user, project, True, ADMIN_ROLES)
     ids = list(db.scalars(select(Member.user_id).where(Member.project_id == project)))
     return [user_view(u) for u in db.scalars(select(User).where(User.id.in_(ids)))]
+
 
 @app.post("/api/projects/{project}/users")
 def create_user(project: str, data: dict, user=Depends(current_user), db=Depends(db_session)):
@@ -521,6 +513,7 @@ def overview(project: str, user=Depends(current_user), db=Depends(db_session)):
         "featured": sorted(all_samples, key=lambda s: s["route"] != "physics")[:6],
         "curve": next((c for r in runs if (c := hrr_curve(r))), []),
     }
+
 
 @app.get("/api/projects/{project}/samples")
 def samples(project: str, user=Depends(current_user), db=Depends(db_session)):
@@ -1363,6 +1356,7 @@ def evaluate(project: str, data: dict, user=Depends(current_user), db=Depends(db
     audit(db, project, user.username, "计算评价指标", kind=kind)
     db.commit()
     return {"id": row.id, "kind": kind, "result": result}
+
 
 @app.get("/api/projects/{project}/engineering")
 def engineering_view(project: str, user=Depends(current_user), db=Depends(db_session)):

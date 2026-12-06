@@ -236,8 +236,5 @@ def validate_volume_run(root: Path, config: dict):
             index = manifest["samples"].index(sample)
             # The enhanced manifest retains all original rows before its children.
             info = read_json(root.parent / "render/blender" / f"{index:05d}" / "render.json")
-            if (
-                info.get("route") not in FDS_RENDER_ROUTES
-                or info.get("physical_backend") != "FDS"
-            ):
+            if info.get("route") not in FDS_RENDER_ROUTES or info.get("physical_backend") != "FDS":
                 raise ValueError("禁止将参数化回退标记为三维场渲染成功")

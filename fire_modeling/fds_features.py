@@ -248,7 +248,12 @@ def extract_frame_features(
     integrated_hrr = sum(item["local_hrr_kw"] for item in fires)
     effective_hrr = float(hrr_kw) if hrr_kw is not None else integrated_hrr
     smoke = _smoke_layer_metrics(
-        temperature, soot, solid, np.asarray(coordinates["z"], dtype=np.float64), ambient_temp_c, scene_type
+        temperature,
+        soot,
+        solid,
+        np.asarray(coordinates["z"], dtype=np.float64),
+        ambient_temp_c,
+        scene_type,
     )
     stage = _classify_stage(effective_hrr, hrr_growth_kw_s, peak_hrr_kw, len(fires))
     hazard, basis = _classify_hazard(
@@ -389,7 +394,11 @@ def map_fds_to_mantaflow(
             temp_val = float(np.clip(1.4 + 0.5 * heat, 1.2, 3.0))
             emitters.append(
                 {
-                    "location": [round(cx, 4), round(cy, 4), round(max(0.0, b[4]) + radius * 0.5, 4)],
+                    "location": [
+                        round(cx, 4),
+                        round(cy, 4),
+                        round(max(0.0, b[4]) + radius * 0.5, 4),
+                    ],
                     "radius_m": round(radius, 4),
                     "fuel_amount": round(fuel_amount, 4),
                     "temperature": round(temp_val, 4),
@@ -428,10 +437,17 @@ def map_fds_to_mantaflow(
         config.get("scene_type") == "indoor"
         and layer_h is not None
         and float(layer_h) < lz - 0.15
-        and (mean_soot > 1e-6 or peak_temp_c > float(config.get("ambient_temperature_c", 20.0)) + 20.0)
+        and (
+            mean_soot > 1e-6
+            or peak_temp_c > float(config.get("ambient_temperature_c", 20.0)) + 20.0
+        )
     )
     ceiling_smoke_density = (
-        float(np.clip(0.08 + 0.55 * math.tanh(extinction * 2.5 + smoke_descent_ratio * 0.6), 0.05, 0.85))
+        float(
+            np.clip(
+                0.08 + 0.55 * math.tanh(extinction * 2.5 + smoke_descent_ratio * 0.6), 0.05, 0.85
+            )
+        )
         if ceiling_layer_enabled
         else 0.0
     )
@@ -451,7 +467,10 @@ def map_fds_to_mantaflow(
     all_frames = (case_features or {}).get("frames") or [frame_feature]
     peak_case_hrr = max((float(f.get("hrr_kw", 0.0)) for f in all_frames), default=max(hrr_kw, 1.0))
     peak_case_hrr = max(peak_case_hrr, 1.0)
-    t_end = max((float(f.get("time_s", 0.0)) for f in all_frames), default=max(float(frame_feature.get("time_s", 1.0)), 1.0))
+    t_end = max(
+        (float(f.get("time_s", 0.0)) for f in all_frames),
+        default=max(float(frame_feature.get("time_s", 1.0)), 1.0),
+    )
     for f in all_frames:
         frac = float(f.get("time_s", 0.0)) / max(t_end, 1e-6)
         ratio = float(np.clip(float(f.get("hrr_kw", 0.0)) / peak_case_hrr, 0.0, 1.2))

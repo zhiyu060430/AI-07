@@ -60,7 +60,9 @@ def generate_perturbed_configs(base: SceneConfig, spec: dict | None = None) -> l
     dx_lo, dx_hi = _parse_range(s.get("fire_offset_x_m"), 0.0, "fire_offset_x_m")
     dy_lo, dy_hi = _parse_range(s.get("fire_offset_y_m"), 0.0, "fire_offset_y_m")
     temp_lo, temp_hi = _parse_range(
-        s.get("ambient_temperature_c_range"), base.ambient_temperature_c, "ambient_temperature_c_range"
+        s.get("ambient_temperature_c_range"),
+        base.ambient_temperature_c,
+        "ambient_temperature_c_range",
     )
     hum_lo, hum_hi = _parse_range(
         s.get("humidity_pct_range"), base.ambient_relative_humidity_pct, "humidity_pct_range"
@@ -123,7 +125,9 @@ def generate_perturbed_configs(base: SceneConfig, spec: dict | None = None) -> l
                 wind_m_s=wind_val,
                 wind_axis=wind_axis,
                 physical_weather=weather,
-                rain_mm_h=base.rain_mm_h if (weather == "雨" and base.rain_mm_h > 0) else (5.0 if weather == "雨" else 0.0),
+                rain_mm_h=base.rain_mm_h
+                if (weather == "雨" and base.rain_mm_h > 0)
+                else (5.0 if weather == "雨" else 0.0),
                 seed=seed + i,
                 editor_scene=editor_scene,
             )
@@ -204,7 +208,9 @@ def prepare_perturbed_fds_batch(
             )
             entry["status"] = "solved"
             entry["hrr_csv"] = f"{item['case_id']}/physics/{hrr_csv.name}"
-            entry["features_file"] = f"{item['case_id']}/physics/volume/{vol_report['features_file']}"
+            entry["features_file"] = (
+                f"{item['case_id']}/physics/volume/{vol_report['features_file']}"
+            )
         records.append(entry)
     manifest = {
         "schema": SCHEMA,

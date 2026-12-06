@@ -20,7 +20,9 @@ WARMUP_FRAMES = 12
 SIM_FRAMES = 16
 
 
-def _textured_material(bpy, name: str, color: tuple[float, float, float], texture_path: str, surfaces: list):
+def _textured_material(
+    bpy, name: str, color: tuple[float, float, float], texture_path: str, surfaces: list
+):
     mat = bpy.data.materials.new(name=name)
     mat.use_nodes = True
     nodes = mat.node_tree.nodes
@@ -191,7 +193,9 @@ def _ember_particles(bpy, scene, emitters: list[dict], total_frames: int):
     created = []
     for idx, em in enumerate(emitters[:3]):
         loc = em["location"]
-        bpy.ops.mesh.primitive_cube_add(location=(loc[0], loc[1], loc[2] + 0.18), scale=(0.14, 0.14, 0.14))
+        bpy.ops.mesh.primitive_cube_add(
+            location=(loc[0], loc[1], loc[2] + 0.18), scale=(0.14, 0.14, 0.14)
+        )
         host = bpy.context.active_object
         host.name = f"fds_embers_{idx}"
         host.show_instancer_for_render = False
@@ -220,7 +224,14 @@ def _ember_particles(bpy, scene, emitters: list[dict], total_frames: int):
     return created
 
 
-def _precipitation_particles(bpy, scene, weather: str, domain: tuple[float, float, float], wind_xy: list[float], total_frames: int):
+def _precipitation_particles(
+    bpy,
+    scene,
+    weather: str,
+    domain: tuple[float, float, float],
+    wind_xy: list[float],
+    total_frames: int,
+):
     if weather not in {"rain", "snow"}:
         return None
     import bmesh
@@ -229,7 +240,9 @@ def _precipitation_particles(bpy, scene, weather: str, domain: tuple[float, floa
     mesh = bpy.data.meshes.new(f"drop_{weather}")
     bm = bmesh.new()
     if weather == "rain":
-        bmesh.ops.create_cone(bm, cap_ends=True, segments=4, radius1=0.004, radius2=0.004, depth=0.26)
+        bmesh.ops.create_cone(
+            bm, cap_ends=True, segments=4, radius1=0.004, radius2=0.004, depth=0.26
+        )
     else:
         bmesh.ops.create_icosphere(bm, subdivisions=2, radius=0.009)
     bm.to_mesh(mesh)
@@ -241,7 +254,9 @@ def _precipitation_particles(bpy, scene, weather: str, domain: tuple[float, floa
     mat.use_nodes = True
     nodes, links = mat.node_tree.nodes, mat.node_tree.links
     bsdf = nodes.get("Principled BSDF")
-    bsdf.inputs["Base Color"].default_value = (0.72, 0.78, 0.86, 1.0) if weather == "rain" else (0.93, 0.94, 0.96, 1.0)
+    bsdf.inputs["Base Color"].default_value = (
+        (0.72, 0.78, 0.86, 1.0) if weather == "rain" else (0.93, 0.94, 0.96, 1.0)
+    )
     bsdf.inputs["Alpha"].default_value = 0.45 if weather == "rain" else 1.0
     # Fade drops near camera (<1.5m) so none blot out the lens.
     cam_data = nodes.new("ShaderNodeCameraData")
@@ -258,7 +273,9 @@ def _precipitation_particles(bpy, scene, weather: str, domain: tuple[float, floa
     links.new(mix.outputs["Shader"], nodes.get("Material Output").inputs["Surface"])
     drop.data.materials.append(mat)
 
-    bpy.ops.mesh.primitive_cube_add(location=(lx / 2, ly / 2, lz / 2), scale=(lx / 2, ly / 2, lz / 2))
+    bpy.ops.mesh.primitive_cube_add(
+        location=(lx / 2, ly / 2, lz / 2), scale=(lx / 2, ly / 2, lz / 2)
+    )
     emitter = bpy.context.active_object
     emitter.name = f"precip_{weather}"
     emitter.show_instancer_for_render = False
@@ -271,7 +288,11 @@ def _precipitation_particles(bpy, scene, weather: str, domain: tuple[float, floa
     ps.lifetime = max(4, WARMUP_FRAMES)
     ps.count = int(min(18000, max(600, lx * ly * lz * (14 if weather == "rain" else 10))))
     ps.emit_from = "VOLUME"
-    ps.object_align_factor = (float(wind_xy[0]) * 0.25, float(wind_xy[1]) * 0.25, -6.5 if weather == "rain" else -1.2)
+    ps.object_align_factor = (
+        float(wind_xy[0]) * 0.25,
+        float(wind_xy[1]) * 0.25,
+        -6.5 if weather == "rain" else -1.2,
+    )
     ps.factor_random = 0.15
     ps.drag_factor = 0.2 if weather == "rain" else 0.05
     ps.brownian_factor = 0.0 if weather == "rain" else 0.35
@@ -296,7 +317,11 @@ def _compute_gas_domain_bounds(emitters: list[dict], domain: tuple[float, float,
     y1 = min(ly - 0.05, max(ys) + pad)
     z0 = 0.05
     z1 = max(z0 + 1.2, lz - 0.05)
-    return ((x0 + x1) / 2, (y0 + y1) / 2, (z0 + z1) / 2), (max(1.2, x1 - x0), max(1.2, y1 - y0), z1 - z0)
+    return ((x0 + x1) / 2, (y0 + y1) / 2, (z0 + z1) / 2), (
+        max(1.2, x1 - x0),
+        max(1.2, y1 - y0),
+        z1 - z0,
+    )
 
 
 def main(job_path: str):
@@ -306,7 +331,6 @@ def main(job_path: str):
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
     from fire_modeling.fds_features import map_fds_to_mantaflow
-    from fire_modeling.fds_volume_scene import isolate_mask_surfaces
     from fire_modeling.synthesis_contracts import BASELINE, RenderProfile
     from fire_modeling.volume import load_frame_features
 
@@ -395,12 +419,20 @@ def main(job_path: str):
             domain=editor["domain"],
             frame_count=1,
         )
-        layout = p.prepare(spec, editor["placements"], editor["origin_fuel"], resolved["gas_domain"])
+        layout = p.prepare(
+            spec, editor["placements"], editor["origin_fuel"], resolved["gas_domain"]
+        )
         textures = layout.get("textures") or {}
 
-    wall_mat = _textured_material(bpy, "FDS_Wall_PBR", (0.20, 0.19, 0.18), textures.get("obstacle") or "", surfaces)
-    tank_mat = _textured_material(bpy, "FDS_Tank_PBR", (0.34, 0.36, 0.38), textures.get("tank") or "", surfaces)
-    floor_mat = _textured_material(bpy, "FDS_Floor_PBR", (0.14, 0.15, 0.16), textures.get("floor") or "", surfaces)
+    wall_mat = _textured_material(
+        bpy, "FDS_Wall_PBR", (0.20, 0.19, 0.18), textures.get("obstacle") or "", surfaces
+    )
+    tank_mat = _textured_material(
+        bpy, "FDS_Tank_PBR", (0.34, 0.36, 0.38), textures.get("tank") or "", surfaces
+    )
+    floor_mat = _textured_material(
+        bpy, "FDS_Floor_PBR", (0.14, 0.15, 0.16), textures.get("floor") or "", surfaces
+    )
 
     def make_box(name: str, loc, dims, mat, collider=True):
         bpy.ops.mesh.primitive_cube_add(size=1, location=loc)
@@ -418,21 +450,39 @@ def main(job_path: str):
     ground_material = profile.get("ground_surface")
     if ground_material and not profile.get("camera_focal_mm"):
         ground_scale = max(8.0, ground_scale)
-    floor = make_box("floor", (lx / 2, ly / 2, -0.06), (ground_scale * lx, ground_scale * ly, 0.1), floor_mat, True)
+    floor = make_box(
+        "floor",
+        (lx / 2, ly / 2, -0.06),
+        (ground_scale * lx, ground_scale * ly, 0.1),
+        floor_mat,
+        True,
+    )
     if ground_material:
         terrain = floor_mat.copy()
         terrain.name = ground_material
         tn = terrain.node_tree.nodes
         tl = terrain.node_tree.links
         variation = tn.new("ShaderNodeTexNoise")
-        variation.inputs["Scale"].default_value = 6.0 if ground_material == "weathered_pavement" else 8.0
+        variation.inputs["Scale"].default_value = (
+            6.0 if ground_material == "weathered_pavement" else 8.0
+        )
         variation.inputs["Detail"].default_value = 6.0
         colors = tn.new("ShaderNodeValToRGB")
         ramp = colors.color_ramp
         palette = (
-            [(0.04, 0.038, 0.036, 1), (0.11, 0.105, 0.098, 1), (0.17, 0.16, 0.15, 1), (0.26, 0.25, 0.23, 1)]
+            [
+                (0.04, 0.038, 0.036, 1),
+                (0.11, 0.105, 0.098, 1),
+                (0.17, 0.16, 0.15, 1),
+                (0.26, 0.25, 0.23, 1),
+            ]
             if ground_material == "weathered_pavement"
-            else [(0.04, 0.056, 0.02, 1), (0.10, 0.125, 0.045, 1), (0.16, 0.17, 0.08, 1), (0.24, 0.18, 0.095, 1)]
+            else [
+                (0.04, 0.056, 0.02, 1),
+                (0.10, 0.125, 0.045, 1),
+                (0.16, 0.17, 0.08, 1),
+                (0.24, 0.18, 0.095, 1),
+            ]
         )
         ramp.elements[0].position = 0.18
         ramp.elements[0].color = palette[0]
@@ -459,7 +509,9 @@ def main(job_path: str):
             if job["weather"] == "snow" and a[5] < lz - 0.05:
                 snow_mat = bpy.data.materials.get("snow_cap") or bpy.data.materials.new("snow_cap")
                 snow_mat.use_nodes = True
-                snow_mat.node_tree.nodes.get("Principled BSDF").inputs["Base Color"].default_value = (0.88, 0.90, 0.94, 1.0)
+                snow_mat.node_tree.nodes.get("Principled BSDF").inputs[
+                    "Base Color"
+                ].default_value = (0.88, 0.90, 0.94, 1.0)
                 cap = make_box(
                     f"snow_{box.name}",
                     ((a[0] + a[1]) / 2, (a[2] + a[3]) / 2, a[5] + 0.015),
@@ -484,7 +536,9 @@ def main(job_path: str):
                 objects = set(bpy.data.objects) - before
                 meshes = [o for o in objects if o.type == "MESH"]
                 if meshes:
-                    points = [o.matrix_world @ Vector(corner) for o in meshes for corner in o.bound_box]
+                    points = [
+                        o.matrix_world @ Vector(corner) for o in meshes for corner in o.bound_box
+                    ]
                     lo = Vector(tuple(min(v[k] for v in points) for k in range(3)))
                     hi = Vector(tuple(max(v[k] for v in points) for k in range(3)))
                     group = bpy.data.objects.new(f"model_{index}", None)
@@ -492,7 +546,9 @@ def main(job_path: str):
                     for obj in objects:
                         if obj.parent not in objects:
                             obj.parent = group
-                    group.scale = tuple(item["size"][k] / max(hi[k] - lo[k], 1e-6) for k in range(3))
+                    group.scale = tuple(
+                        item["size"][k] / max(hi[k] - lo[k], 1e-6) for k in range(3)
+                    )
                     for obj in objects:
                         if obj.parent == group:
                             obj.location -= (lo + hi) / 2
@@ -592,7 +648,9 @@ def main(job_path: str):
         wind_obj.rotation_euler = wind_dir.to_track_quat("Z", "Y").to_euler()
 
     if job["weather"] == "rain":
-        bpy.ops.object.effector_add(type="WIND", location=(x, y, min(lz - 0.2, 2.2)), rotation=(math.pi, 0.0, 0.0))
+        bpy.ops.object.effector_add(
+            type="WIND", location=(x, y, min(lz - 0.2, 2.2)), rotation=(math.pi, 0.0, 0.0)
+        )
         bpy.context.object.name = "rain_downdraft"
         bpy.context.object.field.strength = 0.55
 
@@ -640,7 +698,10 @@ def main(job_path: str):
     scene.frame_start = 1
     scene.frame_end = total_frames
     if job["positive"] and emitters_spec:
-        if cache_state.is_file() and json.loads(cache_state.read_text(encoding="utf-8")).get("sig") == bake_sig:
+        if (
+            cache_state.is_file()
+            and json.loads(cache_state.read_text(encoding="utf-8")).get("sig") == bake_sig
+        ):
             cache_reused = True
         else:
             if cache_root.exists():
@@ -649,21 +710,30 @@ def main(job_path: str):
             bpy.ops.object.select_all(action="DESELECT")
             domain.select_set(True)
             bpy.context.view_layer.objects.active = domain
-            with bpy.context.temp_override(object=domain, active_object=domain, selected_objects=[domain]):
+            with bpy.context.temp_override(
+                object=domain, active_object=domain, selected_objects=[domain]
+            ):
                 result = bpy.ops.fluid.bake_all()
             if "FINISHED" not in result:
                 raise RuntimeError(f"Mantaflow fluid bake did not finish: {result}")
-            cache_state.write_text(json.dumps({"sig": bake_sig, "frames": total_frames}), encoding="utf-8")
+            cache_state.write_text(
+                json.dumps({"sig": bake_sig, "frames": total_frames}), encoding="utf-8"
+            )
     else:
         domain.hide_render = True
 
     # Embers & weather particles stepped deterministically up to target frame.
-    embers = _ember_particles(bpy, scene, emitters_spec, total_frames) if job["positive"] else []
-    precip = _precipitation_particles(bpy, scene, job["weather"], (lx, ly, lz), mapping["wind_vector_m_s"], total_frames)
+    if job["positive"]:
+        _ember_particles(bpy, scene, emitters_spec, total_frames)
+    _precipitation_particles(
+        bpy, scene, job["weather"], (lx, ly, lz), mapping["wind_vector_m_s"], total_frames
+    )
 
     t_end = float(c.get("duration_s", 10.0))
     t_frac = float(frame_feature.get("time_s", t_end * 0.8)) / max(t_end, 1e-6)
-    target_frame = max(WARMUP_FRAMES, min(total_frames, WARMUP_FRAMES + round(t_frac * (SIM_FRAMES - 1))))
+    target_frame = max(
+        WARMUP_FRAMES, min(total_frames, WARMUP_FRAMES + round(t_frac * (SIM_FRAMES - 1)))
+    )
     for fr in range(1, target_frame + 1):
         scene.frame_set(fr)
 
@@ -695,16 +765,26 @@ def main(job_path: str):
             placed.x = max(0.3, min(lx - 0.3, placed.x))
             placed.y = max(0.3, min(ly - 0.3, placed.y))
             placed.z = max(0.3, min(lz - 0.3, placed.z))
-            pose = {**pose, "location": [round(placed.x, 4), round(placed.y, 4), round(placed.z, 4)], "camera_pushed_out": True}
+            pose = {
+                **pose,
+                "location": [round(placed.x, 4), round(placed.y, 4), round(placed.z, 4)],
+                "camera_pushed_out": True,
+            }
 
-    position = Vector(pose["location"]) if pose else target + Vector((radius * math.cos(a), -radius * math.sin(a), 0.65))
+    position = (
+        Vector(pose["location"])
+        if pose
+        else target + Vector((radius * math.cos(a), -radius * math.sin(a), 0.65))
+    )
     if camera_distance != 1.0:
         position = target + camera_distance * (position - target)
     bpy.ops.object.camera_add(location=position)
     camera = bpy.context.object
     camera.rotation_euler = (target - camera.location).to_track_quat("-Z", "Y").to_euler()
     aerial_focal = profile.get("camera_focal_mm")
-    camera.data.lens = aerial_focal or ((pose["focal_mm"] if pose else 34.0) * float(profile.get("focal_scale", 1.0)))
+    camera.data.lens = aerial_focal or (
+        (pose["focal_mm"] if pose else 34.0) * float(profile.get("focal_scale", 1.0))
+    )
     camera.data.shift_x = float(profile.get("camera_shift_x", 0.0))
     camera.data.clip_end = max(camera.data.clip_end, max(lx, ly, lz) * 4.0)
     scene.camera = camera
@@ -718,7 +798,9 @@ def main(job_path: str):
     fill.hide_render = not presentation_fill
     if resolved:
         for item in custom_lights:
-            bpy.ops.object.light_add(type=item["type"], location=item["location"], rotation=item["rotation"])
+            bpy.ops.object.light_add(
+                type=item["type"], location=item["location"], rotation=item["rotation"]
+            )
             lamp = bpy.context.object
             lamp.data.color = item["color"]
             lamp.data.energy = float(item["energy"]) * dimming
@@ -867,7 +949,10 @@ def main(job_path: str):
         if src.is_file():
             src.replace(out / target_name)
     if job.get("controls"):
-        for prefix, ext, target_name in (("depth_", "png", "depth.png"), ("depth_m_", "exr", "depth_m.exr")):
+        for prefix, ext, target_name in (
+            ("depth_", "png", "depth.png"),
+            ("depth_m_", "exr", "depth_m.exr"),
+        ):
             matches = sorted(out.glob(f"{prefix}*.{ext}"))
             if matches:
                 matches[0].replace(out / target_name)
@@ -900,7 +985,9 @@ def main(job_path: str):
         "mask_policy": "mantaflow_emit_aov_with_surface_occlusion_v1",
         "limitation": "FDS macro/spatial physics drives Mantaflow visual turbulence; candidate masks require human review and are not radiometrically calibrated.",
     }
-    (out / "render.json").write_text(json.dumps(report, ensure_ascii=False, indent=2), encoding="utf-8")
+    (out / "render.json").write_text(
+        json.dumps(report, ensure_ascii=False, indent=2), encoding="utf-8"
+    )
 
 
 if __name__ == "__main__":

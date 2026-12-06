@@ -111,6 +111,7 @@ def test_original_editor_submission_preserves_controls_and_scope(client):
 
 def test_scene_editor_save_preview_revision_and_auth(client):
     from fire_modeling.editor_contract import upstream
+
     p = upstream()
     raw = {
         "scenario": "房间火灾",
@@ -261,6 +262,7 @@ def test_setup_and_session_lifecycle(client):
         == 200
     )
 
+
 def test_setup_validation_and_cross_origin_block(client):
     assert (
         client.post("/api/setup", json={"username": "bad/name", "password": "123"}).status_code
@@ -308,6 +310,7 @@ def test_roles_and_project_isolation(client):
         == 200
     )
     assert client.post("/api/settings/label-studio", json={}).status_code == 403
+
 
 def test_scene_validation_and_persistence(client):
     login(client)
@@ -1097,8 +1100,8 @@ def test_firephantom_deployment_session_and_origin_gate(monkeypatch):
         return {"stub": True}
 
     stub.create_app = lambda: backend
-    stub._current_user = (
-        lambda request: {"id": 1} if request.cookies.get("fp_session") == "test-session" else None
+    stub._current_user = lambda request: (
+        {"id": 1} if request.cookies.get("fp_session") == "test-session" else None
     )
     monkeypatch.setitem(sys.modules, "firephantom.api", stub)
     path = Path(__file__).resolve().parents[1] / "docker/firephantom_entry.py"

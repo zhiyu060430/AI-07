@@ -18,7 +18,9 @@ def _builtin_file(root: Path, asset_id: str, include_repo_library: bool = False)
         candidate = base / f"{asset_id}.glb"
         if candidate.is_file():
             return candidate
-    return (REPO_LIB if include_repo_library else root / "artifacts/scene-assets/library") / f"{asset_id}.glb"
+    return (
+        REPO_LIB if include_repo_library else root / "artifacts/scene-assets/library"
+    ) / f"{asset_id}.glb"
 
 
 def catalog(root, project, *, include_repo_library: bool = False):

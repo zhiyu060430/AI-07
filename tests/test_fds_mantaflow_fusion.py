@@ -81,8 +81,12 @@ def test_fds_feature_extraction_filters_solids_and_detects_layer_tilt_and_hazard
 
 
 def test_map_fds_to_mantaflow_monotonic_and_bounded():
-    low_arrays, coords = _synthetic_3d_fields(peak_temp_c=45.0, soot_upper=0.0, hrrpuv_peak=20.0, tilt_x_cells=0)
-    high_arrays, _ = _synthetic_3d_fields(peak_temp_c=560.0, soot_upper=0.006, hrrpuv_peak=450.0, tilt_x_cells=2)
+    low_arrays, coords = _synthetic_3d_fields(
+        peak_temp_c=45.0, soot_upper=0.0, hrrpuv_peak=20.0, tilt_x_cells=0
+    )
+    high_arrays, _ = _synthetic_3d_fields(
+        peak_temp_c=560.0, soot_upper=0.006, hrrpuv_peak=450.0, tilt_x_cells=2
+    )
     cfg = SceneConfig(scene_type="indoor", room_size_m=(4.0, 4.0, 3.0)).to_dict()
     case = extract_case_features(
         [
@@ -159,7 +163,9 @@ def test_legacy_npz_on_the_fly_feature_extraction(tmp_path):
     assert frame["hazard_level"] in {"medium", "high", "extreme"}
 
 
-def test_video_and_dataset_export_preserve_fire_only_and_emit_smoke_and_physics(tmp_path, monkeypatch):
+def test_video_and_dataset_export_preserve_fire_only_and_emit_smoke_and_physics(
+    tmp_path, monkeypatch
+):
     from fire_modeling import video
 
     c = SceneConfig(width=64, height=64)
@@ -186,7 +192,10 @@ def test_video_and_dataset_export_preserve_fire_only_and_emit_smoke_and_physics(
                 },
             }
         )
-    write_json(volume / "volume.json", {"schema": "ai07.fds-volume.v1", "status": "success", "frames": frames})
+    write_json(
+        volume / "volume.json",
+        {"schema": "ai07.fds-volume.v1", "status": "success", "frames": frames},
+    )
     write_json(
         tmp_path / "physics/handoff.json",
         {"config": c.to_dict(), "volume_sha256": sha256(volume / "volume.json")},

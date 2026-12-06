@@ -20,10 +20,9 @@ from .db import (
     Version,
     Experiment,
     Event,
-    Setting,
     job_claim_index,
 )
-from fire_modeling.io import read_json, resolve_artifact
+from fire_modeling.io import read_json
 from fire_modeling.evaluation_data import validate_pair_report
 
 DEFAULT_PROJECT = "ai07"

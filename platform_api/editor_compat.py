@@ -342,7 +342,9 @@ def generate(project: str, data: dict, user=Depends(web.current_user), db=Depend
 
 
 @router.post("/perturb-fds")
-def perturb_fds(project: str, data: dict, user=Depends(web.current_user), db=Depends(web.db_session)):
+def perturb_fds(
+    project: str, data: dict, user=Depends(web.current_user), db=Depends(web.db_session)
+):
     """Batch-enqueue Latin-Hypercube parameter-perturbed FDS simulation jobs."""
     import hashlib
     from fire_modeling.fds_perturbation import generate_perturbed_configs
