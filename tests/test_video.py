@@ -45,8 +45,9 @@ def test_video_uses_fixed_camera_chronological_real_fields(tmp_path, monkeypatch
             )
 
     def encode(args, **kw):
-        spec = read_json(Path(args[-1]))
-        Path(spec["output"]).write_bytes(b"fake-test-mp4" * 20)
+        out_arg = Path(args[-1])
+        target = Path(read_json(out_arg)["output"]) if out_arg.suffix == ".json" else out_arg
+        target.write_bytes(b"fake-test-mp4" * 20)
 
     monkeypatch.setattr(video.subprocess, "run", encode)
     result = video.render_video(c, tmp_path, renderer=Engine())
@@ -106,8 +107,9 @@ def test_video_supports_frame_sequence_without_mp4_and_on_demand_encode(tmp_path
 
     def encode(args, **kw):
         called.append(args)
-        spec = read_json(Path(args[-1]))
-        Path(spec["output"]).write_bytes(b"fake-on-demand-mp4" * 20)
+        out_arg = Path(args[-1])
+        target = Path(read_json(out_arg)["output"]) if out_arg.suffix == ".json" else out_arg
+        target.write_bytes(b"fake-on-demand-mp4" * 20)
 
     monkeypatch.setattr(video.subprocess, "run", encode)
     result = video.render_video(c, tmp_path, renderer=Engine(), encode_mp4=False)
@@ -253,3 +255,56 @@ def test_streaming_error_timeout_and_frame_path_validation(tmp_path, monkeypatch
             tmp_path, {"file": "../original-0/frames/rgb/only_rgb.png"}, "other"
         )
     assert exc_kind.value.status_code == 400
+
+
+def test_encode_video_file_falls_back_to_ffmpeg_and_resolves_blender_env(tmp_path, monkeypatch):
+    from fire_modeling import video
+
+    fake_blender = tmp_path / "custom-blender.exe"
+    fake_blender.write_bytes(b"")
+    monkeypatch.delenv("BLENDER_BIN", raising=False)
+    monkeypatch.setenv("BLENDER_EXE", str(fake_blender))
+    assert video._resolve_blender("nonexistent-blender") == str(fake_blender.resolve())
+
+    video_dir = tmp_path / "video"
+    (video_dir / "camera-0" / "0000").mkdir(parents=True)
+    (video_dir / "camera-0" / "0001").mkdir(parents=True)
+    f0 = video_dir / "camera-0" / "0000" / "frame.png"
+    f1 = video_dir / "camera-0" / "0001" / "frame.png"
+    Image.new("RGB", (64, 64), (255, 80, 0)).save(f0)
+    Image.new("RGB", (64, 64), (255, 160, 40)).save(f1)
+    output = video_dir / "camera-0.mp4"
+    write_json(
+        video_dir / "encode-0.json",
+        {
+            "width": 64,
+            "height": 64,
+            "fps": 12,
+            "root": "/container/path/that/does/not/exist",
+            "output": "/container/path/that/does/not/exist/camera-0.mp4",
+            "frames": [
+                {"time_s": 0.0, "file": "camera-0/0000/frame.png"},
+                {"time_s": 0.5, "file": "camera-0/0001/frame.png"},
+            ],
+        },
+    )
+
+    monkeypatch.setattr(video, "_resolve_blender", lambda blender="blender": None)
+    if video._resolve_ffmpeg():
+        encoded = video.encode_video_file(video_dir, 0)
+        assert encoded["file"] == "camera-0.mp4"
+        assert encoded["mp4_ready"] is True
+        assert output.is_file() and output.stat().st_size > 100
+    else:
+        monkeypatch.setattr(video, "_resolve_ffmpeg", lambda: "ffmpeg")
+        monkeypatch.setattr(
+            video.subprocess,
+            "run",
+            lambda args, **kw: Path(args[-1]).write_bytes(b"fake-ffmpeg-mp4" * 20),
+        )
+        encoded = video.encode_video_file(video_dir, 0)
+        assert encoded["file"] == "camera-0.mp4" and encoded["mp4_ready"] is True
+
+    monkeypatch.setattr(video, "_resolve_ffmpeg", lambda: None)
+    with pytest.raises(FileNotFoundError):
+        video.encode_video_file(video_dir, 0)

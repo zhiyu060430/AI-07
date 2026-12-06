@@ -1061,12 +1061,12 @@ def simulation_video_file(id: str, index: int, user=Depends(current_user), db=De
     if not item.get("file"):
         from fire_modeling.video import encode_video_file
 
-        blender = os.environ.get("BLENDER_BIN", "blender")
+        blender = os.environ.get("BLENDER_BIN") or os.environ.get("BLENDER_EXE") or "blender"
         try:
             encoded = encode_video_file(root, index, blender=blender)
         except (FileNotFoundError, subprocess.CalledProcessError, ValueError) as exc:
             raise HTTPException(
-                503, f"按需生成 MP4 失败（请确认服务已配置 Blender）：{exc}"
+                503, f"按需生成 MP4 失败（请确认服务已配置 Blender 或 FFmpeg）：{exc}"
             ) from exc
         item.update(encoded)
         write_json(report_path, report)

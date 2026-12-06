@@ -1,6 +1,8 @@
 """Fixed-camera FDS videos and the same source frames as dataset candidates."""
 
 from pathlib import Path
+import os
+import shutil
 import subprocess
 import time
 import json
@@ -25,28 +27,134 @@ def playback_metadata(item, fps=12):
     return {**item, "fps": fps, "playback_duration_s": end / fps, "timeline": timeline}
 
 
-def encode_video_file(out: Path, index: int, blender: str = "blender"):
-    spec_path = out / f"encode-{index}.json"
-    if not spec_path.is_file():
-        raise ValueError("缺少视频编码清单")
-    spec = read_json(spec_path)
-    output = Path(spec["output"])
-    with (out / f"encode-{index}.log").open("w", encoding="utf-8") as log:
+def _resolve_blender(blender: str = "blender") -> str | None:
+    candidates = [
+        blender,
+        os.environ.get("BLENDER_BIN", ""),
+        os.environ.get("BLENDER_EXE", ""),
+        "blender",
+    ]
+    for candidate in candidates:
+        if not candidate:
+            continue
+        found = shutil.which(candidate)
+        if found:
+            return found
+        path = Path(candidate)
+        if path.is_file():
+            return str(path.resolve())
+    return None
+
+
+def _resolve_ffmpeg() -> str | None:
+    candidates = [
+        os.environ.get("FFMPEG_BIN", ""),
+        os.environ.get("FFMPEG_EXE", ""),
+        "ffmpeg",
+        "/usr/bin/ffmpeg",
+        "/usr/local/bin/ffmpeg",
+        "/opt/homebrew/bin/ffmpeg",
+    ]
+    for candidate in candidates:
+        if not candidate:
+            continue
+        found = shutil.which(candidate)
+        if found:
+            return found
+        path = Path(candidate)
+        if path.is_file():
+            return str(path.resolve())
+    return None
+
+
+def _encode_with_ffmpeg(out: Path, index: int, spec: dict, root_dir: Path, output: Path, ffmpeg_exe: str, log):
+    fps = int(spec["fps"])
+    frames = spec.get("frames") or []
+    if not frames:
+        raise ValueError("视频编码清单缺少帧")
+    start = frames[0]["time_s"]
+    end = max(2, round((frames[-1]["time_s"] - start) * fps) + 1)
+    lines = ["ffconcat version 1.0"]
+    last_path = None
+    for i, entry in enumerate(frames):
+        first = 1 + round((entry["time_s"] - start) * fps)
+        last = 1 + round((frames[i + 1]["time_s"] - start) * fps) if i + 1 < len(frames) else end + 1
+        if last <= first:
+            continue
+        frame_path = (root_dir / entry["file"]).resolve().as_posix().replace("'", "'\\''")
+        lines.append(f"file '{frame_path}'")
+        lines.append(f"duration {(last - first) / fps:.6f}")
+        last_path = frame_path
+    if last_path is None:
+        raise ValueError("视频编码清单无有效帧")
+    lines.append(f"file '{last_path}'")
+    concat_path = out / f"encode-{index}.ffconcat"
+    concat_path.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    width = int(spec["width"])
+    height = int(spec["height"])
+    try:
         subprocess.run(
             [
-                blender,
-                "--background",
-                "--factory-startup",
-                "--python",
-                str(Path(__file__).with_name("video_encode.py")),
-                "--",
-                str(spec_path),
+                ffmpeg_exe,
+                "-y",
+                "-f",
+                "concat",
+                "-safe",
+                "0",
+                "-i",
+                str(concat_path),
+                "-vf",
+                f"fps={fps},scale={width}:{height}:flags=lanczos,scale=trunc(iw/2)*2:trunc(ih/2)*2,format=yuv420p",
+                "-c:v",
+                "libx264",
+                "-preset",
+                "medium",
+                "-crf",
+                "23",
+                "-movflags",
+                "+faststart",
+                str(output),
             ],
             stdout=log,
             stderr=subprocess.STDOUT,
             check=True,
             timeout=300,
         )
+    finally:
+        concat_path.unlink(missing_ok=True)
+
+
+def encode_video_file(out: Path, index: int, blender: str = "blender"):
+    spec_path = out / f"encode-{index}.json"
+    if not spec_path.is_file():
+        raise ValueError("缺少视频编码清单")
+    spec = read_json(spec_path)
+    spec_root = Path(spec["root"])
+    root_dir = spec_root if spec_root.is_dir() else out
+    output = Path(spec["output"]) if spec_root.is_dir() else out / Path(spec["output"]).name
+    blender_exe = _resolve_blender(blender)
+    ffmpeg_exe = None if blender_exe else _resolve_ffmpeg()
+    with (out / f"encode-{index}.log").open("w", encoding="utf-8") as log:
+        if blender_exe:
+            subprocess.run(
+                [
+                    blender_exe,
+                    "--background",
+                    "--factory-startup",
+                    "--python",
+                    str(Path(__file__).with_name("video_encode.py")),
+                    "--",
+                    str(spec_path),
+                ],
+                stdout=log,
+                stderr=subprocess.STDOUT,
+                check=True,
+                timeout=300,
+            )
+        elif ffmpeg_exe:
+            _encode_with_ffmpeg(out, index, spec, root_dir, output, ffmpeg_exe, log)
+        else:
+            raise FileNotFoundError(f"未找到 Blender ({blender}) 或 FFmpeg 可执行文件")
     if not output.is_file() or output.stat().st_size < 100:
         raise ValueError("MP4编码结果不存在")
     return {"file": output.name, "sha256": sha256(output), "mp4_ready": True}
