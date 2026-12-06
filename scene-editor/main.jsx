@@ -3,6 +3,7 @@ import {createRoot} from 'react-dom/client'
 import {useOriginalPanels} from './OriginalPanels.jsx'
 import {Save,ArrowLeft,Play,Images} from 'lucide-react'
 import {ReferencePanel} from './ReferencePanel.jsx'
+import {captureAndSaveSceneThumbnail,hasSceneThumbnail} from './sceneThumbnails.js'
 import {SceneWorkstation,assetRecord,defaultPlacements,liveLayout,placeAsset,placeAssetAt} from '../integrations/firephantom/web/src/scene-editor.jsx'
 import '../integrations/firephantom/web/src/app.css'
 import './style.css'
@@ -76,6 +77,12 @@ function Editor(){
  },[layoutKey])
 
  useEffect(()=>{const warn=e=>{if(dirty){e.preventDefault();e.returnValue=''}};window.addEventListener('beforeunload',warn);return()=>window.removeEventListener('beforeunload',warn)},[dirty])
+ useEffect(()=>{
+  if(!draft||!id)return
+  if(hasSceneThumbnail(project,id,revision.current))return
+  const timer=window.setTimeout(()=>{captureAndSaveSceneThumbnail(project,id,revision.current)},1200)
+  return()=>window.clearTimeout(timer)
+ },[id,Boolean(draft)])
 
  async function save(){
   if(!draft||saving)return
@@ -84,12 +91,14 @@ function Editor(){
    const row=await api(prefix+'/scenes/'+encodeURIComponent(id),'PUT',{name,editor_scene:{...draft,viewpoints:panels.viewpoints},expected_revision:revision.current})
    revision.current=row.config.editor_scene.revision;setDraft(row.config.editor_scene)
    setScenes(s=>s.map(x=>x.id===id?row:x));setDirty(false);setMessage('已保存 v'+revision.current)
+   captureAndSaveSceneThumbnail(project,id,revision.current)
    return row
   }catch(e){setError(e.message)}finally{setSaving(false)}
  }
 
  const back=async()=>{
   if(dirty&&!await save())return
+  captureAndSaveSceneThumbnail(project,id,revision.current)
   const url=new URL('/',location.origin)
   url.searchParams.set('scene',id);url.searchParams.set('project',project);url.hash='simulation'
   if(window.parent!==window)window.parent.location.assign(url.href);else location.assign(url.href)
@@ -106,7 +115,7 @@ function Editor(){
  async function upload(file){const body=new FormData();body.append('file',file);const asset=await api(prefix+'/scene-assets','POST',body);setCatalog(c=>({...c,uploads:[asset,...(c.uploads||[]).filter(a=>a.asset_id!==asset.asset_id)]}));return asset}
  async function createTemplate(templateId){if(!templateId)return;try{if(dirty&&!await save())return;const row=await api(prefix+'/scene-editor/templates/'+encodeURIComponent(templateId),'POST');setScenes(rows=>[...rows,row]);loaded.current='';setId(row.id);setMessage('已从模板新建场景')}catch(e){setError(e.message)}}
 
- const header=<div className="embedded-heading"><button className="be-btn" onClick={back}><ArrowLeft size={14}/>返回工作台</button><select value={id} aria-label="编辑场景" onChange={async e=>{const value=e.target.value;if(dirty&&!await save())return;loaded.current='';setId(value)}}>{scenes.map(s=><option key={s.id} value={s.id}>{s.name}</option>)}</select><select aria-label="从模板新建" value="" onChange={e=>createTemplate(e.target.value)}><option value="">＋模板</option>{(catalog.templates||[]).map(t=><option key={t.id} value={t.id}>{t.name}</option>)}</select><input aria-label="场景名称" value={name} onChange={e=>{setName(e.target.value);setDirty(true)}}/><span className="version-pill">{dirty?'未保存':'v'+revision.current}</span></div>
+ const header=<div className="embedded-heading"><button className="be-btn" onClick={back}><ArrowLeft size={14}/>返回工作台</button><select value={id} aria-label="编辑场景" onChange={async e=>{const value=e.target.value;if(dirty&&!await save())return;captureAndSaveSceneThumbnail(project,id,revision.current);loaded.current='';setId(value)}}>{scenes.map(s=><option key={s.id} value={s.id}>{s.name}</option>)}</select><select aria-label="从模板新建" value="" onChange={e=>createTemplate(e.target.value)}><option value="">＋模板</option>{(catalog.templates||[]).map(t=><option key={t.id} value={t.id}>{t.name}</option>)}</select><input aria-label="场景名称" value={name} onChange={e=>{setName(e.target.value);setDirty(true)}}/><span className="version-pill">{dirty?'未保存':'v'+revision.current}</span></div>
  const end=<><button className="be-btn" onClick={save} disabled={saving}><Save size={14}/>{saving?'保存中':'保存'}</button><button className="be-btn primary" disabled={saving||panels.submitting} onClick={panels.submit}><Play size={14}/>{panels.submitting?'提交中…':'开始仿真'}</button></>
 
  return <div className="editor-shell" onClickCapture={e=>{if(e.target.closest('a[href="#/library"]')){e.preventDefault();uploadInput.current?.click()}}}>

@@ -157,9 +157,9 @@ async function logout(){
  if(!needsLogin.value){projects.value=await api('/projects');await refresh()}
 }
 
-function openSample(s:any){runFilter.value=s.run_id;selected.value=s;window.scrollTo({top:0,behavior:'smooth'})}
+function openSample(s:any){runFilter.value=s.run_id;showImport.value=false;selected.value=s}
 function openTaskSamples(run:string,review=false){
- go('samples');selectDatasetScene('all');runFilter.value=run
+ go('samples');selectDatasetScene('all');runFilter.value=run;showImport.value=false
  if(!review)return
  if(samples.value.some(sample=>sample.run_id===run&&sample.review_status==='pending'))reviewNext()
  else notify('本批次没有待审核样本')
@@ -171,6 +171,15 @@ const previousSample=computed(()=>{
  const batch=sceneSamples.value.filter(row=>row.run_id===current.run_id)
  const index=batch.findIndex(row=>row.sample_id===current.sample_id)
  return index>0?batch[index-1]:null
+})
+const reviewProgress=computed(()=>{
+ const current=selected.value
+ if(!current)return null
+ const batch=sceneSamples.value.filter(row=>row.run_id===current.run_id)
+ const index=batch.findIndex(row=>row.sample_id===current.sample_id)
+ const pending=batch.filter(row=>row.review_status==='pending').length
+ const runName=(runs.value as any[]).find(r=>r.id===current.run_id)?.name||current.run_name||''
+ return {index:index>=0?index+1:1,total:batch.length||1,pending,runName}
 })
 function reviewPrevious(){if(previousSample.value)openSample(previousSample.value)}
 async function loadLabel(){if(runFilter.value==='all'||needsLogin.value){labelState.value=null;return}try{labelState.value=await api(`/runs/${runFilter.value}/label-studio`)}catch(e){labelError.value=(e as Error).message}}
@@ -402,7 +411,7 @@ onUnmounted(()=>{window.removeEventListener('hashchange',syncFromHash);clearInte
       <div class="pipeline"><button v-for="(s,i) in (settings?.stacks||[]).slice(0,6)" :key="s.name" @click="go(i<3?'simulation':i===3?'samples':i===4?'versions':'engineering')"><span class="pipeline-num">{{String(i+1).padStart(2,'0')}}</span><span class="pipeline-glyph"><component :is="[Activity,Box,Zap,ScanLine,GitBranch,Layers][i%6]" :size="20"/></span><strong>{{s.name}}</strong><small>{{s.purpose}}</small></button></div>
      </section>
      <div class="section-heading gallery-heading" v-reveal><h2>近期样本</h2><button class="text-button" @click="go('samples')">全部样本 <ArrowUpRight :size="15"/></button></div>
-     <div v-if="featured.length" class="sample-gallery overview-gallery reveal-stagger" v-reveal><article v-for="s in featured" :key="s.run_id+s.sample_id" class="sample-tile"><button class="sample-visual" @click="go('samples');selected=s"><img :src="s.url" :alt="s.sample_id" loading="lazy"><span class="image-badge">{{s.source==='diffusion'?'SD增强':sn[s.route]}}</span><span class="image-action"><Eye :size="15"/>查看</span></button><div class="sample-caption"><div><strong>{{s.sample_id}}</strong><span>{{s.width}}×{{s.height}}</span></div><span class="badge" :class="s.review_status">{{sn[s.review_status]}}</span></div></article></div>
+     <div v-if="featured.length" class="sample-gallery overview-gallery reveal-stagger" v-reveal><article v-for="s in featured" :key="s.run_id+s.sample_id" class="sample-tile"><button class="sample-visual" @click="go('samples');openSample(s)"><img :src="s.url" :alt="s.sample_id" loading="lazy"><span class="image-badge">{{s.source==='diffusion'?'SD增强':sn[s.route]}}</span><span class="image-action"><Eye :size="15"/>查看</span></button><div class="sample-caption"><div><strong>{{s.sample_id}}</strong><span>{{s.width}}×{{s.height}}</span></div><span class="badge" :class="s.review_status">{{sn[s.review_status]}}</span></div></article></div>
      <p v-else class="empty-inline">暂无已生成样本，前往 3D 编辑器或样本页导入数据。</p>
      <div class="overview-bottom" v-reveal>
       <section class="activity-panel">
@@ -448,7 +457,11 @@ onUnmounted(()=>{window.removeEventListener('hashchange',syncFromHash);clearInte
        <button class="primary" :disabled="busy"><Upload :size="16"/>{{uploadFile?'导入 ZIP':'从链接下载并导入'}}</button>
       </form>
      </section>
-     <BoxEditor v-if="selected" :sample="selected" :busy="busy" :continuous="continuousReview" :has-previous="Boolean(previousSample)" :parent="samples.find(s=>s.run_id===selected.run_id&&s.sample_id===selected.parent_id)" @save="saveReview" @previous="reviewPrevious" @close="selected=null;continuousReview=false"/>
+     <div v-if="selected" class="review-modal-backdrop" role="dialog" aria-modal="true" aria-label="样本审核" @click.self="selected=null;continuousReview=false">
+      <div class="review-modal-dialog">
+       <BoxEditor :sample="selected" :busy="busy" :continuous="continuousReview" :has-previous="Boolean(previousSample)" :progress="reviewProgress" :parent="samples.find(s=>s.run_id===selected.run_id&&s.sample_id===selected.parent_id)" @save="saveReview" @previous="reviewPrevious" @close="selected=null;continuousReview=false"/>
+      </div>
+     </div>
      <div class="filter-bar"><label class="search-field"><Search :size="17"/><input v-model="search" aria-label="搜索样本" placeholder="搜索样本或批次"></label><select v-model="runFilter" aria-label="批次筛选"><option value="all">全部生成批次</option><option v-for="r in sceneRuns" :key="r.id" :value="r.id">{{r.name}}</option></select><select v-model="source" aria-label="来源筛选"><option value="all">全部来源</option><option value="physics">物理生成</option><option value="preview">程序预览</option><option value="real">真实导入</option></select><select v-model="reviewFilter" aria-label="审核筛选"><option value="all">全部审核状态</option><option value="pending">待审核</option><option value="approved">已通过</option><option value="rejected">已剔除</option></select><select v-model="qualityFilter" aria-label="质量筛选"><option value="all">全部质量状态</option><option value="pass">自动筛选通过</option><option value="issue">需检查质量</option></select><span class="result-count">{{filtered.length}}张样本</span></div>
      <div v-if="runFilter!=='all'" class="run-toolbar"><span><ScanLine :size="17"/>批次操作</span><button class="text-button" :disabled="busy" @click="act(()=>api(`/runs/${runFilter}/quality`,'POST'),'结构质检已重新计算')">重新质检</button><button class="text-button" :disabled="busy" @click="reviewNext">页内连续审核</button><button class="text-button" :disabled="labelBusy" @click="syncLabels">{{labelBusy?'后台同步中…':labelState?.connected?'重试/同步Label Studio':'连接并同步Label Studio'}}</button><button class="text-button" :disabled="busy||labelBusy||!labelState?.connected" @click="labelAction('pull')">回导外部人工标签</button></div>
      <details v-if="runFilter!=='all'" class="integration-details"><summary>Label Studio 同步状态</summary><p class="context-note">直接在本页框选、修订并审核，只需平台登录。{{labelState?.connected?'Label Studio已连接；待同步 '+labelState.pending_sync+' 条审核记录。':'连接后，页内审核将通过后台接口同步到Label Studio。'}}<a v-if="labelState?.url&&localTools" :href="labelState.url" target="_blank" rel="noreferrer">完整工具（可选）</a><span v-if="labelState?.connected&&localTools">，完整工具需用 Label Studio 服务账号单独登录（账号见部署文档）</span><span v-if="labelState?.url&&!localTools">完整 Label Studio 只监听本机，远程成员请用本页审核；同步由后台完成，不影响审核结果。</span></p></details><p v-if="labelError" class="message error" role="alert">{{labelError}}</p>
