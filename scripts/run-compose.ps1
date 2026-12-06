@@ -31,6 +31,7 @@ switch ($Stage) {
         Invoke-Compose run --rm assets --only yolo
         Invoke-Compose run --rm assets --only fid
         Invoke-Compose run --rm assets --only sd15
+        Invoke-Compose run --rm assets --only controlnet-depth
     }
     Simulate { Invoke-Compose run --rm physics simulate --config "/app/configs/$Config" --root $root }
     Render { Invoke-Compose run --rm blender render --config "/app/configs/$Config" --root $root --count $Count }

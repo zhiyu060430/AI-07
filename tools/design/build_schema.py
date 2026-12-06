@@ -36,7 +36,7 @@ def main():
     table('budget_usage',['job_id uuid','kind text NOT NULL','quantity numeric NOT NULL CHECK(quantity>=0)','unit text NOT NULL','price_snapshot jsonb NOT NULL','amount_cny numeric NOT NULL CHECK(amount_cny>=0)','created_at timestamptz NOT NULL DEFAULT now()'],[('job_id','job')])
     table('audit_event',['actor_id uuid REFERENCES user_account(id)','action text NOT NULL','object_type text NOT NULL','object_id uuid','result jsonb NOT NULL','created_at timestamptz NOT NULL DEFAULT now()'])
     table('delivery_evidence',['artifact_id uuid NOT NULL','requirement_id text NOT NULL','status text NOT NULL','verified_by uuid REFERENCES user_account(id)','verified_at timestamptz'],[('artifact_id','artifact')])
-    sql += ['CREATE INDEX job_claim_idx ON job(project_id,status,created_at);','CREATE INDEX sample_filter_idx ON sample(project_id,source_kind,group_id);','CREATE INDEX audit_time_idx ON audit_event(project_id,created_at);',
+    sql += ["CREATE INDEX job_claim_idx ON job(created_at) WHERE status = 'queued' AND cancel_requested IS FALSE;",'CREATE INDEX sample_filter_idx ON sample(project_id,source_kind,group_id);','CREATE INDEX audit_time_idx ON audit_event(project_id,created_at);',
             '-- Required application/trigger invariants before deployment:',
             '-- 1. boxes within sample width/height; review SHA must match current immutable image.',
             '-- 2. version_sample requires approved review + passed quality + legal redistribution.',

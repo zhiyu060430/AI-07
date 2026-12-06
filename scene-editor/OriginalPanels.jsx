@@ -1,4 +1,4 @@
-import React,{useEffect,useState} from 'react'
+import React,{useEffect,useRef,useState} from 'react'
 import {Camera,ListChecks,Sparkles} from 'lucide-react'
 import {GenerationSettings,SceneRuns,INITIAL_GENERATION} from 'original-editor-panels'
 import {originalApi} from './original-api.js'
@@ -10,7 +10,12 @@ export function useOriginalPanels({api,prefix,project,scene,draft,dirty,save,not
  const [generation,setGeneration]=useState({...INITIAL_GENERATION,viewpoints:['侧视'],frame_count:24})
  const [jobs,setJobs]=useState([]),[open,setOpen]=useState(null),[submitting,setSubmitting]=useState(false)
  const [engine,setEngine]=useState('blender'),[duration,setDuration]=useState(12)
+ const [tuning,setTuning]=useState(null)
+ const [primaryRamp,setPrimaryRamp]=useState(''),[secondaryRamp,setSecondaryRamp]=useState('')
+ const [independent,setIndependent]=useState(()=>new URLSearchParams(location.search).get('reference_mode')==='independent')
  const [loadError,setLoadError]=useState(''),[submitError,setSubmitError]=useState(''),[mesh,setMesh]=useState('auto')
+ const previousSettings=useRef(null)
+ const wideSmallFlame=scene?.config?.scene_id==='tpl_forest_wide_small_flame'
  const domain=draft?.domain||scene?.config?.editor_scene?.domain||(draft?.scenario==='林区火灾'?[40,40,20]:[8,6,3])
  const countCells=dx=>domain.reduce((n,d)=>n*Math.round(d/dx),1)
  const [recommendation,setRecommendation]=useState(null),[meshError,setMeshError]=useState('')
@@ -29,7 +34,24 @@ export function useOriginalPanels({api,prefix,project,scene,draft,dirty,save,not
  const recommended=recommendation?.recommended?.cell_size_m
  const cellSize=mesh==='auto'?recommended:Number(mesh),cells=cellSize?countCells(cellSize):null
  const refresh=async()=>{try{const value=await originalApi('/api/v1/jobs?scene='+encodeURIComponent(scene?.id||''));setJobs(value.jobs);setOpen(id=>id||value.jobs[0]?.job_id);setLoadError('')}catch(e){setLoadError(e.message)}}
- useEffect(()=>{if(!scene)return;setOpen(new URLSearchParams(location.search).get('job'));refresh();const timer=setInterval(refresh,3000);return()=>clearInterval(timer)},[scene?.id])
+ useEffect(()=>{
+  if(!scene)return
+  setTuning(null);setPrimaryRamp('');setSecondaryRamp('')
+  if(wideSmallFlame){
+   previousSettings.current??={engine,mesh,duration,generation}
+   const saved=scene.config
+   setEngine('fds');setMesh(String(saved.cell_size_m));setDuration(saved.duration_s)
+   setGeneration({...INITIAL_GENERATION,temperature:saved.ambient_temperature_c,humidity:saved.ambient_relative_humidity_pct,
+    wind_speed:Math.abs(saved.wind_m_s),wind_axis:`${saved.wind_m_s<0?'-':'+'}${saved.wind_axis}`,
+    seed:saved.seed,frame_count:saved.output_frames,viewpoints:['侧视'],weathers:[saved.physical_weather]})
+  }else if(previousSettings.current){
+   const saved=previousSettings.current
+   previousSettings.current=null
+   setEngine(saved.engine);setMesh(saved.mesh);setDuration(saved.duration);setGeneration({...saved.generation,wind_axis:'+x'})
+  }else setGeneration(g=>({...g,wind_axis:'+x'}))
+  setOpen(new URLSearchParams(location.search).get('job'));refresh()
+  const timer=setInterval(refresh,3000);return()=>clearInterval(timer)
+ },[scene?.id])
 
  const submit=async()=>{
   if(submitting)return
@@ -41,21 +63,41 @@ export function useOriginalPanels({api,prefix,project,scene,draft,dirty,save,not
    const job=await api(prefix+'/scene-editor/generate','POST',{
     scene_id:scene.id,
     scene_revision:row.config.editor_scene.revision,
-    generation:{...generation,engine,...(engine==='fds'?{duration_s:duration,cell_size_m:cellSize,mesh_policy:mesh==='auto'?'auto':'manual'}:{})},
+    reference_mode:independent?'independent':'linked',
+    generation:{
+     ...generation,
+     engine,
+     ...(engine==='fds'?{
+      duration_s:duration,
+      cell_size_m:cellSize,
+      mesh_policy:mesh==='auto'?'auto':'manual',
+      ...(primaryRamp?{ramp_up_s:Number(primaryRamp)}:{}),
+      ...(secondaryRamp?{secondary_ramp_up_s:Number(secondaryRamp)}:{})
+     }:{})
+    },
+    ...(engine==='fds'&&tuning?.scene_id===scene.id?{tuning}:{}),
     idempotency_key:crypto.randomUUID()
    })
    await refresh();setOpen(job.id);setTab('jobs')
-   notify('已提交 '+(engine==='blender'?'写实 Blender':'FDS 物理场')+' 仿真任务')
+   notify((job.batch_jobs?.length>1?'已创建'+job.batch_jobs.length+'个独立FDS工况；':'')+'已提交 '+(engine==='blender'?'写实 Blender':'FDS 物理场')+' 仿真任务')
   }catch(e){setSubmitError(e.message);fail(e.message);setTab('render')}finally{setSubmitting(false)}
  }
 
- const send=async ids=>{try{await originalApi('/api/v1/review-queue',{method:'POST',body:JSON.stringify({samples:ids})});notify('已送入样本审核队列');return true}catch(e){fail(e.message);return false}}
+ const send=async ids=>{try{await originalApi('/api/v1/review-queue',{method:'POST',body:JSON.stringify({samples:ids})});notify('已送入主平台待审核队列；尚未批准或发布');return true}catch(e){fail(e.message);return false}}
  const catalog={weathers:['晴','雨','雪'],viewpoints:['侧视','俯视','第一人称'],augmentations:['噪声','模糊','光照变化'],frame_count:{max:48}}
+ const applyReferenceConditions=facts=>{const patch={};if(facts.temperature_c?.value!=null)patch.temperature=facts.temperature_c.value;if(facts.humidity_pct?.value!=null)patch.humidity=facts.humidity_pct.value;if(['晴','雨'].includes(facts.weather?.value))patch.weathers=[facts.weather.value];setGeneration(g=>({...g,...patch}));notify(Object.keys(patch).length?'已填入参照中记录的温湿度或晴雨设置；请核对来源，风速风向仍需手动设置':'参照没有可直接填入的已知条件，请手动核对工况')}
+ const applyTuning=({input,report})=>{
+  setGeneration(g=>({...g,...Object.fromEntries(report.suggestions.map(item=>[item.field,item.value]))}))
+  if(input.reference_id)setIndependent(false)
+  setTuning(input);setEngine('fds');setTab('render');notify('已填入 FDS 参数，请核对后提交作业')
+ }
+ function setReferenceBinding(linked){setIndependent(!linked);setTuning(null)}
 
- return {submit,submitting,viewpoints:generation.viewpoints,tabs:[
+ return {submit,submitting,setReferenceBinding,applyReferenceConditions,applyTuning,generation,viewpoints:generation.viewpoints,tabs:[
   {id:'render',label:'渲染',icon:Camera,content:<>
    {submitError&&<p className="editor-error" role="alert">{submitError}</p>}
    <div className="original-route">
+    {independent&&<p>独立场景仿真</p>}
     <div className="engine-switch" role="radiogroup" aria-label="仿真引擎">
      <button type="button" className={engine==='blender'?'active':''} onClick={()=>setEngine('blender')}>写实 Blender（推荐）</button>
      <button type="button" className={engine==='fds'?'active':''} onClick={()=>setEngine('fds')}>FDS 物理场</button>
@@ -66,27 +108,36 @@ export function useOriginalPanels({api,prefix,project,scene,draft,dirty,save,not
      <label>网格尺寸
       <select aria-label="FDS网格尺寸" value={mesh} onChange={e=>setMesh(e.target.value)}>
        <option value="auto">自动推荐 · {recommended?recommended+' m':'计算中…'}</option>
-       {[.05,.075,.1,.15,.2,.25,.3,.4,.5,.75,1].map(dx=><option key={dx} value={dx}>{dx} m</option>)}
+       {[.05,.0625,.075,.1,.125,.15,.2,.25,.3,.4,.5,.6,.625,.75,.8,1,1.25,1.5,2].map(dx=><option key={dx} value={dx}>{dx} m</option>)}
       </select>
      </label>
      <p className="mesh-meta">计算域 {domain.join('×')} m · 约 {cells?.toLocaleString()||'—'} 网格{cells>120000?'（超出上限）':''}</p>
      {meshError&&<p className="editor-error" role="alert">{meshError}</p>}
+     {recommendation&&<><p className="mesh-meta">特征火径 {recommendation.characteristic_fire_diameter_m.toFixed(2)} m · D*/Δx {(recommendation.characteristic_fire_diameter_m/(cellSize||1)).toFixed(1)}。</p>{mesh==='auto'&&recommendation.warnings.map(w=><p key={w} role="status">{w}</p>)}</>}
+     {draft?.scenario!=='房间火灾'&&<label>来流方向<select value={generation.wind_axis??'+x'} onChange={e=>setGeneration(g=>({...g,wind_axis:e.target.value}))}><option value="+x">沿场景 +X（从 XMIN 入流）</option><option value="-x">沿场景 -X（从 XMAX 入流）</option><option value="+y">沿场景 +Y（从 YMIN 入流）</option><option value="-y">沿场景 -Y（从 YMAX 入流）</option></select></label>}
+     {tuning&&<button type="button" className="be-btn" onClick={()=>setTuning(null)}>取消本次作业的关键词关联</button>}
      <label>求解时长（秒）<input type="number" min="3" max="60" value={duration} onChange={e=>setDuration(Number(e.target.value))}/></label>
      {generation.weathers.includes('雨')&&<>
       <label>降雨强度（mm/h）<input type="number" min="0.1" max="50" step="0.5" value={generation.rain_mm_h??5} onChange={e=>setGeneration(g=>({...g,rain_mm_h:Number(e.target.value)}))}/></label>
       <label>雨滴直径（μm）<input type="number" min="100" max="3000" step="100" value={generation.rain_diameter_um??1000} onChange={e=>setGeneration(g=>({...g,rain_diameter_um:Number(e.target.value)}))}/></label>
      </>}
+     <details>
+      <summary>火源增长时间</summary>
+      <label>主起火点增长（秒）<input type="number" min="0.1" step="0.1" placeholder={String(scene?.config?.ramp_up_s??2)} value={primaryRamp} onChange={e=>setPrimaryRamp(e.target.value)}/></label>
+      <label>附加火点增长（秒）<input type="number" min="0.1" step="0.1" placeholder={scene?.config?.secondary_ramp_up_s==null?'与主起火点相同':String(scene.config.secondary_ramp_up_s)} value={secondaryRamp} onChange={e=>setSecondaryRamp(e.target.value)}/></label>
+      <p>增长时间指达到设定热释放率的时间。附加火点包括勾选点燃的物体，留空时沿用场景设置。</p>
+     </details>
     </details>}
    </div>
    <GenerationSettings physicalMode={engine==='fds'} catalog={catalog} environment={draft?.scenario==='房间火灾'?'室内':'室外'} form={generation} setForm={setGeneration} submitting={submitting} blocked="" onSubmit={submit} notify={notify}/>
   </>},
-  {id:'synthesis',label:'合成',icon:Sparkles,content:<SynthesisPanel project={project} sceneId={scene?.id} selectedJob={open} onSubmitted={job=>{setOpen(job.id);refresh();notify('合成任务已提交')}}/>},
+  {id:'synthesis',label:'数据合成',icon:Sparkles,content:<SynthesisPanel project={project} sceneId={scene?.id} selectedJob={open} onOpenRender={()=>{setEngine('fds');setTab('render')}} onSubmitted={job=>{setOpen(job.id);refresh();notify('合成作业已提交')}}/>},
   {id:'jobs',label:'作业',icon:ListChecks,badge:jobs.some(j=>['running','queued'].includes(j.state)),content:<>
    <div className="original-route job-actions"><button className="be-btn primary" disabled={submitting} onClick={submit}>{submitting?'提交中…':'开始新作业'}</button><button className="be-btn" onClick={()=>setTab('render')}>参数</button><button className="be-btn" onClick={()=>setTab('synthesis')}>合成</button></div>
    {loadError&&<p className="editor-error" role="alert">{loadError}</p>}
-   <label className="original-route">当前作业<select aria-label="当前作业" value={open||''} onChange={e=>setOpen(e.target.value)}>{jobs.map(j=><option key={j.job_id} value={j.job_id}>{j.request?.[0]?.name||j.job_id} · {({queued:'排队中',running:'运行中',succeeded:'已完成',failed:'失败',cancelled:'已取消'})[j.state]||j.state}</option>)}</select></label>
+   <label className="original-route">当前作业<select aria-label="当前作业" value={open||''} onChange={e=>setOpen(e.target.value)}>{jobs.map(j=><option key={j.job_id} value={j.job_id}>{j.request?.[0]?.name||j.job_id} · {new Date(j.created_at).toLocaleTimeString('zh-CN',{hour:'2-digit',minute:'2-digit'})} · {({queued:'排队中',running:'运行中',succeeded:'已完成',failed:'失败',cancelled:'已取消'})[j.state]||j.state}</option>)}</select></label>
    <PhysicalPlayback job={open} project={project}/>
-   <details className="original-route"><summary>帧序列与送审</summary><SceneRuns sceneJobs={jobs} openJob={open} setOpenJob={setOpen} admit={send} datasetId={project} fail={e=>fail(e.message||String(e))} notify={notify} refreshJobs={refresh}/></details>
+   <details className="original-route"><summary>分组、帧与审核</summary><SceneRuns sceneJobs={jobs} openJob={open} setOpenJob={setOpen} admit={send} datasetId={project} fail={e=>fail(e.message||String(e))} notify={notify} refreshJobs={refresh}/></details>
    <p className="original-route"><a href={`/?project=${project}&run=${open||''}#samples`}>样本审核</a> · <a href={`/?project=${project}&run=${open||''}#versions`}>版本导出</a></p>
   </>}
  ]}

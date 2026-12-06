@@ -5,26 +5,10 @@ const emit=defineEmits<{navigate:[page:string];review:[]}>()
 const run=computed(()=>props.runs.find(r=>r.id===props.runId))
 const rows=computed(()=>props.samples.filter(s=>s.run_id===props.runId))
 const valid=computed(()=>rows.value.filter(s=>s.quality?.auto_screen_pass).length)
-const scenarios=computed(()=>new Set(props.scenes.map(s=>s.config.editor_scene?.scenario||s.config.scene_type)))
-const steps=[
- {name:'生成式数据合成',hint:'3D编辑页提交',go:()=>emit('navigate','simulation')},
- {name:'自动标注与质检',hint:'候选框与结构质检',current:true,go:()=>emit('review')},
- {name:'页内人工审核',hint:'框选修订与通过',go:()=>emit('review')},
- {name:'版本冻结',hint:'DVC快照与导出',go:()=>emit('navigate','versions')},
- {name:'分布与检测对照',hint:'FID与A/B训练',go:()=>emit('navigate','evaluation')},
-]
 const seg=computed(()=>{const c=run.value?.count||0;const a=run.value?.approved||0,r=run.value?.rejected||0,p=Math.max(c-a-r,0);return {a,r,p,c}})
 </script>
 <template>
- <section class="batch-workflow" aria-label="数据处理链路">
-  <div class="wf-top">
-   <span class="stat-chip"><b>{{scenes.length}}</b>已保存场景</span>
-   <span class="stat-chip"><b>{{scenarios.size}}</b>类基础场景</span>
-   <span class="stat-chip muted" title="同一场景换天气、机位或视角不增加独立工况覆盖">场景数 ≠ 独立工况覆盖</span>
-  </div>
-  <ol class="wf-steps">
-   <li v-for="(s,i) in steps" :key="s.name"><button type="button" :class="{current:s.current}" @click="s.go()"><span class="wf-dot">{{String(i+1).padStart(2,'0')}}</span><span class="wf-text"><span class="wf-name">{{s.name}}</span><span class="wf-hint">{{s.hint}}</span></span></button></li>
-  </ol>
+ <section v-if="run" class="batch-workflow" aria-label="批次审核进度">
   <div v-if="run" class="batch-progress">
    <div class="seg-bar" role="img" :aria-label="`本批${seg.c}张：已通过${run.approved}，已剔除${run.rejected}，待审核${seg.p}`">
     <span class="seg approved" :style="{width:(seg.c?seg.a/seg.c*100:0)+'%'}"></span>
@@ -39,7 +23,6 @@ const seg=computed(()=>{const c=run.value?.count||0;const a=run.value?.approved|
     <span><i class="seg-dot pass"></i>自动质检通过 {{valid}}<em>·仍需人工确认</em></span>
    </div>
   </div>
-  <p v-else class="context-note">选择一个批次，查看它从候选标注到审核发布的分段进度；自动筛选通过仍需人工确认。</p>
  </section>
 </template>
 <style scoped>

@@ -11,6 +11,12 @@ import urllib.request
 ROOT=Path(__file__).resolve().parents[1]
 REPO="stable-diffusion-v1-5/stable-diffusion-v1-5"
 REV="451f4fe16113bff5a5d2269ed5ad43b0592e9a14"
+DEPTH_REPO="lllyasviel/control_v11f1p_sd15_depth"
+DEPTH_REV="733be14625a9c72e5f7cd0098f322c983dccf2c5"
+DEPTH_WEIGHTS="diffusion_pytorch_model.fp16.safetensors"
+DEPTH_SHA256="838f3e848cb93231d41084d858d117416ab32907a5c8c80c421a131d101ba1ef"
+DEPTH_CONFIG_SHA256="ee789f6b46cd8c443c80ffb81e5c05e14b8b3cbec9e861829bfa3d2a6d3ee16f"
+DEPTH_MIRROR="https://www.modelscope.cn/models/camenduru/control_v11f1p_sd15_depth/resolve/master"
 
 
 def fetch_once(url, target, digest=None):
@@ -38,12 +44,12 @@ def fetch_once(url, target, digest=None):
     part.replace(target); print("Verified:",target.name,actual,flush=True)
 
 
-def fetch(url,target,digest=None):
-    for attempt in range(8):
+def fetch(url,target,digest=None,*,attempts=8):
+    for attempt in range(attempts):
         try: return fetch_once(url,target,digest)
         except (OSError,TimeoutError) as exc:
-            print(f"Retry {attempt+1}/8: {target.name}: {type(exc).__name__}",flush=True)
-            if attempt==7: raise
+            print(f"Retry {attempt+1}/{attempts}: {target.name}: {type(exc).__name__}",flush=True)
+            if attempt==attempts-1: raise
             time.sleep(min(2**attempt,20))
 
 
@@ -97,8 +103,22 @@ def fetch_large(url,target,digest,size):
     print("Verified:",target.name,actual,flush=True)
 
 
+def download_controlnet_depth():
+    target=ROOT/"models/controlnet-depth"
+    upstream=f"https://huggingface.co/{DEPTH_REPO}/resolve/{DEPTH_REV}"
+    try:
+        fetch(f"{upstream}/config.json",target/"config.json",DEPTH_CONFIG_SHA256,attempts=2)
+        fetch(f"{upstream}/{DEPTH_WEIGHTS}",target/DEPTH_WEIGHTS,DEPTH_SHA256,attempts=2)
+    except OSError:
+        print("Trying ModelScope with the same pinned SHA-256 values",flush=True)
+        fetch(f"{DEPTH_MIRROR}/config.json",target/"config.json",DEPTH_CONFIG_SHA256)
+        fetch_large(f"{DEPTH_MIRROR}/{DEPTH_WEIGHTS}?download=true",target/DEPTH_WEIGHTS,DEPTH_SHA256,722598642)
+
+
 def main():
-    p=argparse.ArgumentParser(); p.add_argument("--only",choices=["all","fds","sd15","yolo","fid","blender"],default="all"); a=p.parse_args()
+    p=argparse.ArgumentParser(); p.add_argument("--only",choices=["all","fds","sd15","controlnet-depth","yolo","fid","blender"],default="all"); a=p.parse_args()
+    if a.only in {"all","controlnet-depth"}:
+        download_controlnet_depth()
     if a.only in {"all","blender"}:
         filename="Blender4.5/blender-4.5.3-linux-x64.tar.xz"
         try:

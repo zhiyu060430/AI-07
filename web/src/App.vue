@@ -8,6 +8,10 @@ import EvaluationWorkbench from './components/EvaluationWorkbench.vue'
 import JobCenter from './components/JobCenter.vue'
 import FlameWorkbench from './components/FlameWorkbench.vue'
 import SceneEditorPage from './components/SceneEditorPage.vue'
+import RealReferences from './components/RealReferences.vue'
+import BatchDetection from './components/BatchDetection.vue'
+import DatasetScenes from './components/DatasetScenes.vue'
+import {datasetScene,datasetScenes} from './components/datasetScenes'
 
 const nav=[
  {id:'overview',name:'工作台',icon:LayoutDashboard},
@@ -18,13 +22,15 @@ const nav=[
  {id:'evaluation',name:'效果评价',icon:ChartNoAxesCombined},
  {id:'engineering',name:'系统与验收',icon:ShieldCheck}
 ]
-const page=ref(location.hash.slice(1)||'overview')
+function hashPage(){const id=location.hash.slice(1)||'overview';return id==='generate'?'simulation':id==='evaluation/detector'?'evaluation':id}
+const page=ref(hashPage())
 const project=ref(new URLSearchParams(location.search).get('project')||'ai07')
 const projects=ref<any[]>([])
 const auth=ref<any>({user:null,setup_required:false,require_login:true,registration_open:true})
 const authReady=ref(false)
 const overview=ref<any>(null),samples=ref<any[]>([]),jobs=ref<any[]>([]),versions=ref<any[]>([]),experiments=ref<any[]>([]),scenes=ref<any[]>([]),events=ref<any[]>([]),settings=ref<any>(null),engineering=ref<any>(null)
-const loading=ref(true),busy=ref(false),error=ref(''),toast=ref(''),sidebarOpen=ref(false),search=ref(''),source=ref('all'),reviewFilter=ref('all'),qualityFilter=ref('all'),runFilter=ref(new URLSearchParams(location.search).get('run')||'all'),selected=ref<any>(null),selectedJob=ref<any>(null)
+const loading=ref(true),busy=ref(false),error=ref(''),toast=ref(''),sidebarOpen=ref(false),search=ref(''),source=ref('all'),reviewFilter=ref('all'),qualityFilter=ref('all'),samplePage=ref(1),runFilter=ref(new URLSearchParams(location.search).get('run')||'all'),selected=ref<any>(null),selectedJob=ref<any>(null)
+function syncFromHash(){const id=hashPage();if(id===page.value)return;page.value=id;selected.value=null;selectedJob.value=null;sidebarOpen.value=false;error.value=''}
 const loginForm=ref({username:'',password:''}),authError=ref(''),newUser=ref({username:'',password:'',role:'researcher'}),members=ref<any[]>([]),membersLoading=ref(false),membersError=ref('')
 const authTab=ref<'login'|'register'>('login'),registerForm=ref({username:'',password:'',role:'researcher'})
 const roleNames:Record<string,string>={admin:'管理员',researcher:'研究员',reviewer:'审核员'}
@@ -32,24 +38,52 @@ const selfRegisterRoles:Record<string,string>={researcher:'研究员（场景 / 
 const canManageUsers=computed(()=>auth.value.user?.role==='admin')
 const canBuild=computed(()=>['admin','researcher'].includes(auth.value.user?.role||''))
 const needsLogin=computed(()=>authReady.value&&auth.value.require_login!==false&&!auth.value.user)
+const localTools=['localhost','127.0.0.1','::1','[::1]'].includes(location.hostname)
 const visibleNav=computed(()=>canManageUsers.value?[...nav,{id:'members',name:'成员管理',icon:Users}]:nav)
 const config=ref<any>({scene_id:'room_demo',scene_type:'indoor',room_size_m:[4,4,3],cell_size_m:.2,fire_center_m:[2,2],fire_size_m:[.8,.8],peak_hrr_kw:100,duration_s:5,ramp_up_s:2,ambient_temperature_c:20,wind_m_s:0,seed:42,width:384,height:384,camera_angles_deg:[25,65],weather:['clear','fog'],plume_steps:45,particles_per_step:10})
-const versionForm=ref({run_id:new URLSearchParams(location.search).get('run')||'',name:'v0.1.0',research_snapshot:false}),labelForm=ref({url:'http://127.0.0.1:8080',token:'',auth_type:'Token'})
+const generate=ref({name:'室内火焰 · 多视角',route:'physics',count:2,enhance:true}),versionForm=ref({run_id:new URLSearchParams(location.search).get('run')||'',name:'v0.1.0',research_snapshot:false}),labelForm=ref({url:'http://127.0.0.1:8080',token:'',auth_type:'Token'})
 const continuousReview=ref(false),labelState=ref<any>(null),labelBusy=ref(false),labelError=ref('')
 const uploadFile=ref<File|null>(null),sourceUrl=ref(''),license=ref(''),showImport=ref(false)
 
-const titles:Record<string,string>={members:'成员管理','scene-editor':'3D 场景编辑',simulation:'仿真与合成',overview:'焰序工作台',jobs:'任务中心',samples:'样本与标注',versions:'版本与导出',evaluation:'效果评价',engineering:'系统与验收'}
+const titles:Record<string,string>={members:'成员管理','scene-editor':'3D 场景编辑',simulation:'仿真与合成',overview:'焰序工作台',generate:'从场景开始，生成可追溯的数据',jobs:'任务中心',samples:'样本与标注',versions:'版本与导出',evaluation:'效果评价',engineering:'系统与验收'}
 const kickers:Record<string,string>={members:'TEAM',simulation:'SIMULATION',jobs:'JOBS',samples:'SAMPLES',versions:'RELEASES',evaluation:'EVALUATION',engineering:'SYSTEM','scene-editor':'3D STUDIO'}
 const subtitles:Record<string,string>={members:'管理项目成员与角色权限。','scene-editor':'配置 3D 场景与火源，直接进入写实渲染。',simulation:'在 3D 编辑器完成布景与仿真，在此管理数据批次。',jobs:'查看任务队列、实时阶段与执行日志。',samples:'检查候选框、人工审核并同步标注平台。',versions:'将已审核样本冻结为不可变 DVC 快照。',evaluation:'对比真实参照数据，量化分布与检测增益。',engineering:'查看运行状态、外部集成与验收指标。'}
 
-const filtered=computed(()=>samples.value.filter(s=>(!search.value||`${s.sample_id} ${s.run_name}`.toLowerCase().includes(search.value.toLowerCase()))&&(source.value==='all'||s.route===source.value)&&(reviewFilter.value==='all'||s.review_status===reviewFilter.value)&&(runFilter.value==='all'||s.run_id===runFilter.value)&&(qualityFilter.value==='all'||(qualityFilter.value==='pass'?s.quality?.auto_screen_pass===true:s.quality?.auto_screen_pass===false))))
+const sceneFilter=ref('all')
+const versionScope=ref('batch'),versionScene=ref('aerial'),versionPreview=ref<any>(null),versionPreviewError=ref('')
+const versionPreviewRefresh=ref(0)
+let requestedSample=new URLSearchParams(location.search).get('sample')
+const reviewSampleLink=(run:string,sample:string)=>`/?${new URLSearchParams({project:project.value,run,sample})}#samples`
+const versionSceneName=(id:string)=>datasetScenes.find(scene=>scene.id===id)?.label??id
+const runTargets=computed(()=>new Map(jobs.value.filter(job=>job.result?.run_id).map(job=>[job.result.run_id,job.payload.plan?.guided_from?.target])))
+const sceneFor=(sample:any)=>datasetScene(sample,runTargets.value.get(sample.run_id))
+const sceneSamples=computed(()=>sceneFilter.value==='all'?samples.value:samples.value.filter(s=>
+ (source.value==='all'||source.value===s.route) &&
+ (sceneFilter.value==='unclassified'?s.route==='real'&&sceneFor(s)===null:sceneFor(s)===sceneFilter.value)))
+const filtered=computed(()=>sceneSamples.value.filter(s=>(!search.value||`${s.sample_id} ${s.run_name}`.toLowerCase().includes(search.value.toLowerCase()))&&(source.value==='all'||s.route===source.value)&&(reviewFilter.value==='all'||s.review_status===reviewFilter.value)&&(runFilter.value==='all'||s.run_id===runFilter.value)&&(qualityFilter.value==='all'||(qualityFilter.value==='pass'?s.quality?.auto_screen_pass===true:s.quality?.auto_screen_pass===false))))
+const pagedSamples=computed(()=>filtered.value.slice(0,samplePage.value*60))
+watch([search,source,reviewFilter,qualityFilter,runFilter,sceneFilter],()=>{samplePage.value=1})
 const runs=computed(()=>overview.value?.runs||[])
+const sceneRuns=computed(()=>{
+ if(sceneFilter.value==='all')return runs.value
+ const ids=new Set(sceneSamples.value.map(s=>s.run_id))
+ return runs.value.filter((run:any)=>ids.has(run.id))
+})
+function selectDatasetScene(type:string,route='all'){
+ sceneFilter.value=type;runFilter.value='all';source.value=route;reviewFilter.value='all'
+ qualityFilter.value='all';search.value='';selected.value=null;continuousReview.value=false
+}
+const referenceBatchLink=computed(()=>{
+ if(!samples.value.some(s=>s.run_id===runFilter.value&&s.route==='real'&&s.review_status==='approved'&&s.boxes.length))return ''
+ return `/?${new URLSearchParams({project:project.value,run:runFilter.value,prepare:'reference'})}#simulation`
+})
 const featured=computed(()=>[...samples.value].sort((a,b)=>Number(b.expected_fire)-Number(a.expected_fire)||Number(a.route==='preview')-Number(b.route==='preview')).slice(0,4))
 const curvePath=computed(()=>{const c=overview.value?.curve||[];if(!c.length)return ''; const maxX=Math.max(...c.map((p:any)=>p.time),1),maxY=Math.max(...c.map((p:any)=>p.hrr),1);return c.map((p:any,i:number)=>`${i?'L':'M'}${36+p.time/maxX*514},${150-p.hrr/maxY*116}`).join(' ')})
 const curveAreaPath=computed(()=>curvePath.value?curvePath.value+' L550,150 L36,150 Z':'')
 const editorUrl=computed(()=>`/scene-editor/index.html?project=${encodeURIComponent(project.value)}&scene=room`)
 
 function eventIcon(action:string){const a=action||'';if(a.includes('注册')||a.includes('成员'))return UserPlus;if(a.includes('结束')||a.includes('完成')||a.includes('成功'))return CheckCircle2;if(a.includes('失败')||a.includes('中断')||a.includes('取消'))return AlertCircle;if(a.includes('审核')||a.includes('质检')||a.includes('标注'))return ScanLine;if(a.includes('发布')||a.includes('版本')||a.includes('快照'))return GitBranch;if(a.includes('任务'))return Play;return Activity}
+function evidenceText(v:unknown):string{if(v===null||v===undefined)return '—';if(typeof v!=='object')return String(v);const o=v as Record<string,unknown>;const parts=Object.entries(o).filter(([,x])=>x===null||typeof x!=='object').map(([k,x])=>`${k} ${x}`);const groups=Object.values(o).filter(x=>x&&typeof x==='object').length;if(groups)parts.push(`另有 ${groups} 组分项记录`);return parts.join(' · ')||`${Object.keys(o).length} 项记录`}
 const revealObserver=window.matchMedia('(prefers-reduced-motion: reduce)').matches?null:new IntersectionObserver(entries=>{for(const e of entries){if(e.isIntersecting){e.target.classList.add('in-view');revealObserver?.unobserve(e.target)}}},{threshold:.12})
 const vReveal={mounted(el:HTMLElement){if(!revealObserver){el.classList.add('reveal','in-view');return}el.classList.add('reveal');revealObserver.observe(el)},unmounted(el:HTMLElement){revealObserver?.unobserve(el)}}
 function fmtNum(n:number){return n.toLocaleString('en-US')}
@@ -68,6 +102,10 @@ async function refresh(quiet=false){
   const p=project.value
   const [o,s,j,v,e,t,g,a,c]=await Promise.all([api(`/projects/${p}/overview`),api(`/projects/${p}/samples`),api(`/projects/${p}/jobs`),api(`/projects/${p}/versions`),api(`/projects/${p}/experiments`),api('/settings'),api(`/projects/${p}/engineering`),api(`/projects/${p}/events`),api(`/projects/${p}/scenes`)])
   overview.value=o;samples.value=s;jobs.value=j;versions.value=v;experiments.value=e;settings.value=t;engineering.value=g;events.value=a;scenes.value=c
+  if(page.value==='samples'&&requestedSample){
+   const hit=s.find((item:any)=>item.run_id===runFilter.value&&item.sample_id===requestedSample)
+   if(hit){requestedSample=null;openSample(hit)}
+  }
   if(!versionForm.value.run_id&&o.runs.length)versionForm.value.run_id=o.runs[0].id
   if(selectedJob.value)selectedJob.value=j.find((job:any)=>job.id===selectedJob.value.id)||selectedJob.value
   else selectedJob.value=j.find((job:any)=>job.id===new URLSearchParams(location.search).get('job'))||null
@@ -116,15 +154,90 @@ async function logout(){
 }
 
 function openSample(s:any){runFilter.value=s.run_id;selected.value=s;window.scrollTo({top:0,behavior:'smooth'})}
+function openTaskSamples(run:string,review=false){
+ go('samples');selectDatasetScene('all');runFilter.value=run
+ if(!review)return
+ if(samples.value.some(sample=>sample.run_id===run&&sample.review_status==='pending'))reviewNext()
+ else notify('本批次没有待审核样本')
+}
+function openTaskSample(sample:any){openTaskSamples(sample.run_id);openSample(sample)}
+const previousSample=computed(()=>{
+ const current=selected.value
+ if(!current)return null
+ const batch=sceneSamples.value.filter(row=>row.run_id===current.run_id)
+ const index=batch.findIndex(row=>row.sample_id===current.sample_id)
+ return index>0?batch[index-1]:null
+})
+function reviewPrevious(){if(previousSample.value)openSample(previousSample.value)}
 async function loadLabel(){if(runFilter.value==='all'||needsLogin.value){labelState.value=null;return}try{labelState.value=await api(`/runs/${runFilter.value}/label-studio`)}catch(e){labelError.value=(e as Error).message}}
 watch(runFilter,()=>{labelError.value='';loadLabel()},{immediate:true})
-function reviewNext(){if(runFilter.value==='all'){error.value='请先选择一个批次';return}continuousReview.value=true;const next=samples.value.find(s=>s.run_id===runFilter.value&&s.review_status==='pending');if(next)openSample(next);else notify('当前批次无待审核样本')}
-async function syncLabels(){if(labelBusy.value||!auth.value.user)return;labelBusy.value=true;labelError.value='';try{labelState.value=await api(`/runs/${runFilter.value}/label-studio/push`,'POST')}catch(e){labelError.value=(e as Error).message}finally{labelBusy.value=false;await loadLabel()}}
-async function saveReview(boxes:number[][],decision:string,timing?:{active_s:number;mode:string}){const s=selected.value;const result=await act(()=>api(`/runs/${s.run_id}/review`,'POST',{sample_id:s.sample_id,boxes,decision,...(timing?{timing}:{})}),'审核已保存');if(!result)return;labelState.value=result.label_studio;if(continuousReview.value){const next=samples.value.find(x=>x.run_id===s.run_id&&x.review_status==='pending');selected.value=next||null;if(!next)notify('本批审核完成')}else selected.value=samples.value.find(x=>x.run_id===s.run_id&&x.sample_id===s.sample_id);if(result.label_studio?.connected)void syncLabels()}
-async function labelAction(action:string){await act(()=>api(`/runs/${runFilter.value}/label-studio/${action}`,'POST'),action==='pull'?'已导入外部标签':'已同步至 Label Studio');await loadLabel()}
-async function evaluationAction(path:string,data:any){return await act(()=>api(path,'POST',data),'评价任务已提交')}
-async function createVersion(){await act(()=>api(`/projects/${project.value}/versions`,'POST',versionForm.value),'DVC 快照已发布')}
-async function upload(){if(!uploadFile.value&&!sourceUrl.value.trim()){error.value='请上传 COCO ZIP 或填写数据集链接';return}const form=new FormData();if(uploadFile.value)form.append('file',uploadFile.value);form.append('source_url',sourceUrl.value);form.append('license_note',license.value);const result=await act(()=>api(`/projects/${project.value}/import-coco`,'POST',form),'真实数据已导入');if(result){showImport.value=false;uploadFile.value=null}}
+function reviewNext(){if(runFilter.value==='all'){error.value='请先选择一个批次';return}continuousReview.value=true;const next=sceneSamples.value.find(s=>s.run_id===runFilter.value&&s.review_status==='pending');if(next)openSample(next);else notify('当前筛选没有待审核样本')}
+async function syncLabels(){if(labelBusy.value||!auth.value.user)return;labelBusy.value=true;labelError.value='';try{labelState.value=await api(`/runs/${runFilter.value}/label-studio/push`,'POST')}catch(e){labelError.value='审核已保存在平台。'+(e as Error).message}finally{labelBusy.value=false;await loadLabel()}}
+async function saveReview(boxes:number[][],decision:string,timing?:{active_s:number;mode:string},advance=false,realScene?:string){
+ const sample=selected.value
+ const result=await act(()=>api(`/runs/${sample.run_id}/review`,'POST',{
+  sample_id:sample.sample_id,boxes,decision,...(timing?{timing}:{}),real_scene:realScene,
+ }),'审核记录已保存')
+ if(!result)return
+ labelState.value=result.label_studio
+ const inBatch=(row:any)=>row.run_id===sample.run_id
+ if(advance||continuousReview.value){
+  const next=sceneSamples.value.find(row=>inBatch(row)&&row.sample_id!==sample.sample_id&&row.review_status==='pending')
+  selected.value=next||samples.value.find(row=>inBatch(row)&&row.sample_id===sample.sample_id)||sample
+  if(!next){
+   continuousReview.value=false
+   notify('当前筛选没有待审核样本')
+  }
+ }else{
+  selected.value=samples.value.find(row=>inBatch(row)&&row.sample_id===sample.sample_id)
+ }
+ if(result.label_studio?.connected)void syncLabels()
+}
+async function labelAction(action:string){await act(()=>api(`/runs/${runFilter.value}/label-studio/${action}`,'POST'),action==='pull'?'人工标签已导入':'候选任务已同步');await loadLabel()}
+async function evaluationAction(path:string,data:any){return await act(()=>api(path,'POST',data),'评价作业已提交，结果完成后自动显示')}
+watch([page,project,versionScope,versionScene,()=>versionForm.value.run_id,versionPreviewRefresh],async ([current,id,scope,scene,run],_,onCleanup)=>{
+ let active=true
+ onCleanup(()=>{active=false})
+ versionPreview.value=null;versionPreviewError.value=''
+ if(current!=='versions'||(scope==='batch'&&!run))return
+ try{
+  const selection=scope==='batch'?{run_id:run}:{scene,route:scope}
+  const result=await api(`/projects/${id}/versions`,'POST',{preview:true,...selection})
+  if(active)versionPreview.value=result
+ }catch(e){if(active)versionPreviewError.value=(e as Error).message}
+},{immediate:true})
+async function createVersion(){
+ if(!versionPreview.value?.splits)return
+ const data={...versionForm.value}
+ if(versionScope.value!=='batch'){
+  if(!versionPreview.value?.count)return
+  Object.assign(data,{scene:versionScene.value,route:versionScope.value,expected_count:versionPreview.value.count})
+ }
+ await act(()=>api(`/projects/${project.value}/versions`,'POST',data),'DVC研究快照已发布')
+}
+function openSceneVersions(){
+ if(datasetScenes.some(scene=>scene.id===sceneFilter.value)){
+  versionScope.value=source.value==='real'?'real':'physics'
+  versionScene.value=sceneFilter.value
+ }else versionScope.value='batch'
+ go('versions')
+}
+function openRealVersions(runId?:string){
+ versionScope.value='batch'
+ const publishedRuns=new Set(versions.value.filter(v=>v.status==='published').map(v=>v.run_id))
+ const realRuns=(runs.value as {id:string;route:string;approved:number}[]).filter(r=>r.route==='real'&&r.approved>0)
+ versionForm.value.run_id=(realRuns.find(r=>r.id===runId)??realRuns.find(r=>!publishedRuns.has(r.id))??realRuns[0])?.id??''
+ go('versions')
+}
+async function upload(){
+ if(!uploadFile.value&&!sourceUrl.value.trim()){error.value='请选择 ZIP 或填写可下载的数据集链接';return}
+ const form=new FormData()
+ if(uploadFile.value)form.append('file',uploadFile.value)
+ form.append('source_url',sourceUrl.value)
+ form.append('license_note',license.value)
+ const result=await act(()=>api(`/projects/${project.value}/import-coco`,'POST',form),'真实数据已导入，仍需人工确认标签')
+ if(result){showImport.value=false;uploadFile.value=null;sourceUrl.value='';license.value='';selectDatasetScene('all');runFilter.value=result.id}
+}
 async function loadMembers(){
  members.value=[];membersError.value=''
  if(!canManageUsers.value)return
@@ -137,9 +250,8 @@ async function addUser(){
  try{await api(`/projects/${project.value}/users`,'POST',newUser.value);newUser.value={username:'',password:'',role:'researcher'};notify('成员已创建');await loadMembers()}catch(e){membersError.value=(e as Error).message}finally{busy.value=false}
 }
 watch([page,project,()=>auth.value.user?.id],()=>{if(page.value==='members')loadMembers()},{immediate:true})
-watch(()=>auth.value.setup_required,val=>{if(val)authTab.value='register'})
-
 onMounted(async()=>{
+ window.addEventListener('hashchange',syncFromHash)
  try{
   auth.value=await api('/auth')
   authReady.value=true
@@ -153,7 +265,7 @@ onMounted(async()=>{
  }catch(e){authReady.value=true;error.value=(e as Error).message;loading.value=false}
  timer=setInterval(()=>{if(!busy.value&&!needsLogin.value&&authReady.value)refresh(true)},7000)
 })
-onUnmounted(()=>{clearInterval(timer);clearTimeout(toastTimer)})
+onUnmounted(()=>{window.removeEventListener('hashchange',syncFromHash);clearInterval(timer);clearTimeout(toastTimer)})
 </script>
 
 <template>
@@ -206,7 +318,7 @@ onUnmounted(()=>{clearInterval(timer);clearTimeout(toastTimer)})
  <div v-else class="app-shell">
   <aside class="sidebar" :class="{open:sidebarOpen}">
    <a class="brand" href="#overview" @click.prevent="go('overview')"><span class="brand-mark"><Flame :size="24" :stroke-width="1.8"/></span><span>焰序<span class="brand-en">FLAME WORKBENCH</span></span></a>
-   <nav aria-label="主导航"><button v-for="n in visibleNav" :key="n.id" :class="{selected:page===n.id}" @click="go(n.id)"><component :is="n.icon" :size="18"/><span>{{n.name}}</span><ChevronRight v-if="page===n.id" :size="14"/></button></nav>
+   <nav aria-label="主导航"><button v-for="n in visibleNav" :key="n.id" :class="{selected:page===n.id}" :aria-current="page===n.id?'page':undefined" @click="go(n.id)"><component :is="n.icon" :size="18"/><span>{{n.name}}</span><ChevronRight v-if="page===n.id" :size="14"/></button></nav>
    <div class="sidebar-bottom"><div class="local-state"><span class="status-dot" :class="{online:settings?.worker.online}"></span>{{settings?.worker.online?'渲染引擎在线':'渲染引擎离线'}}</div></div>
   </aside>
   <div v-if="sidebarOpen" class="sidebar-scrim" @click="sidebarOpen=false"></div>
@@ -214,7 +326,7 @@ onUnmounted(()=>{clearInterval(timer);clearTimeout(toastTimer)})
    <header class="topbar">
     <div class="topbar-left">
      <button class="icon-button mobile-menu" aria-label="打开导航" @click="sidebarOpen=true"><Menu :size="20"/></button>
-     <select aria-label="选择项目" v-model="project" @change="refresh()"><option v-for="p in projects" :value="p.id" :key="p.id">{{p.name}}</option></select>
+     <select aria-label="选择项目" v-model="project" @change="selectDatasetScene('all');refresh()"><option v-for="p in projects" :value="p.id" :key="p.id">{{p.name}}</option></select>
     </div>
     <div class="topbar-right">
      <a v-if="canBuild" class="secondary small" :href="editorUrl"><Box :size="15"/>3D 编辑器</a>
@@ -278,76 +390,47 @@ onUnmounted(()=>{clearInterval(timer);clearTimeout(toastTimer)})
 
     <template v-else-if="page==='scene-editor'"><SceneEditorPage :project="project"/></template>
     <template v-else-if="page==='simulation'||page==='generate'">
-     <FlameWorkbench :key="project" :project="project" :config="config" :scenes="scenes" :submit="data=>act(()=>api(`/projects/${project}/jobs`,'POST',data),'任务已排队')" :simulate="data=>act(()=>api(`/projects/${project}/simulations`,'POST',data),'仿真已排队')" @navigate="(target,run)=>{go(target);if(run){runFilter=run;versionForm.run_id=run}}"/>
+     <FlameWorkbench :key="project" :project="project" :scenes="scenes" :runs="runs" :samples="samples" @samples="openTaskSamples" @sample="openTaskSample">
+      <template #default="{chooseReference}">
+       <RealReferences :project="project" :runs="runs" :samples="samples" :run-id="runFilter" @select="chooseReference"/>
+      </template>
+     </FlameWorkbench>
     </template>
 
     <template v-else-if="page==='jobs'">
-     <JobCenter :jobs="jobs" :selected="selectedJob" :busy="busy" :project="project" @select="selectedJob=$event" @cancel="j=>act(()=>api(`/jobs/${j.id}/cancel`,'POST'),'已提交取消请求')" @retry="async j=>{const result=await act(()=>api(`/jobs/${j.id}/retry`,'POST'),'已重试任务');if(result)selectedJob=result}" @samples="run=>{go('samples');runFilter=run}"/>
+     <JobCenter :samples="samples" :jobs="jobs" :experiments="experiments" :versions="versions" :selected="selectedJob" :busy="busy" :project="project" @select="selectedJob=$event" @cancel="j=>act(()=>api(`/jobs/${j.id}/cancel`,'POST'),'取消请求已提交')" @retry="async j=>{const result=await act(()=>api(`/jobs/${j.id}/retry`,'POST'),'已创建重试任务');if(result)selectedJob=result}" @samples="openTaskSamples" @sample="openTaskSample"/>
     </template>
 
     <template v-else-if="page==='samples'">
-     <BatchWorkflow :runs="runs" :run-id="runFilter" :scenes="scenes" :samples="samples" @navigate="id=>{if(id==='versions'&&runFilter!=='all')versionForm.run_id=runFilter;go(id)}" @review="reviewNext"/>
+     <DatasetScenes :samples="samples" :scene-for="sceneFor" :active="sceneFilter" @select="selectDatasetScene" @versions="openSceneVersions"/>
+     <BatchDetection :key="project" :project="project" :run-id="runFilter" :runs="runs" :jobs="jobs" :samples="samples" :busy="busy" :submit="data=>act(()=>api(`/projects/${project}/detection/jobs`,'POST',data),'真实批次检测已排队')"/>
+     <BatchWorkflow :runs="runs" :run-id="runFilter" :scenes="scenes" :samples="samples" @navigate="id=>{if(id==='versions'&&runFilter!=='all'){versionScope='batch';versionForm.run_id=runFilter}go(id)}" @review="reviewNext"/>
+     <div v-if="referenceBatchLink" class="button-row"><a class="secondary small" :href="referenceBatchLink">用此批次建立真实参照 <ArrowRight :size="14"/></a></div>
      <section v-if="showImport" class="import-panel">
-      <div class="section-heading"><div><h2>导入真实数据</h2><p>上传 COCO ZIP（≤50MB）或粘贴数据集直链。</p></div><button class="icon-button" @click="showImport=false" aria-label="关闭"><X :size="17"/></button></div>
+      <div class="section-heading">
+       <div><h2>导入真实数据</h2><p>{{localTools?'本地图片 ZIP 支持 JPG、JPEG、PNG，单包最大 100 MB。导入后可自动框火或手动画框，再人工审核。':'私有图片 ZIP 请在本机平台导入。'}}支持 COCO ZIP（最大 50 MB）和数据集链接。</p></div>
+       <button class="icon-button" @click="showImport=false;uploadFile=null" aria-label="关闭导入"><X :size="18"/></button>
+      </div>
       <form class="form-grid import-form" @submit.prevent="upload">
-       <label>COCO ZIP（可选）<input type="file" accept=".zip" @change="uploadFile=($event.target as HTMLInputElement).files?.[0]||null"></label>
-       <label>来源链接<input v-model="sourceUrl" type="url" required placeholder="https://…"></label>
-       <label>许可说明<input v-model="license" placeholder="如 CC0 / MIT"></label>
-       <button class="primary" :disabled="busy"><Upload :size="15"/>导入</button>
+       <label>{{localTools?'图片 ZIP 或 COCO ZIP':'COCO ZIP'}}<input type="file" accept=".zip,application/zip" @change="uploadFile=($event.target as HTMLInputElement).files?.[0]||null"></label>
+       <label>原始来源链接<input v-model="sourceUrl" type="url" :required="!uploadFile" placeholder="COCO ZIP 必填；本地图片 ZIP 可留空"></label>
+       <label>授权或许可证说明<input v-model="license" placeholder="COCO ZIP 必填；图片 ZIP 或链接可留空"></label>
+       <button class="primary" :disabled="busy"><Upload :size="16"/>{{uploadFile?'导入 ZIP':'从链接下载并导入'}}</button>
       </form>
      </section>
-     <BoxEditor v-if="selected" :sample="selected" :busy="busy" :continuous="continuousReview" :parent="samples.find(s=>s.run_id===selected.run_id&&s.sample_id===selected.parent_id)" @save="saveReview" @close="selected=null;continuousReview=false"/>
-     <div class="filter-bar">
-      <label class="search-field"><Search :size="16"/><input v-model="search" aria-label="搜索样本" placeholder="搜索样本或批次"></label>
-      <select v-model="runFilter" aria-label="批次"><option value="all">全部批次</option><option v-for="r in runs" :key="r.id" :value="r.id">{{r.name}}</option></select>
-      <select v-model="source" aria-label="来源"><option value="all">全部来源</option><option value="physics">仿真生成</option><option value="preview">程序预览</option><option value="real">真实导入</option></select>
-      <select v-model="reviewFilter" aria-label="审核状态"><option value="all">全部状态</option><option value="pending">待审核</option><option value="approved">已通过</option><option value="rejected">已剔除</option></select>
-      <select v-model="qualityFilter" aria-label="质检"><option value="all">全部质检</option><option value="pass">质检通过</option><option value="issue">需复核</option></select>
-      <span class="result-count">{{filtered.length}} 张</span>
-     </div>
-     <div v-if="runFilter!=='all'" class="run-toolbar">
-      <span><ScanLine :size="16"/>批次操作</span>
-      <button class="text-button" :disabled="busy" @click="act(()=>api(`/runs/${runFilter}/quality`,'POST'),'质检完成')">重新质检</button>
-      <button class="text-button" :disabled="busy" @click="reviewNext">连续审核</button>
-      <button class="text-button" :disabled="labelBusy" @click="syncLabels">{{labelBusy?'同步中…':'同步 Label Studio'}}</button>
-      <button class="text-button" :disabled="busy||labelBusy||!labelState?.connected" @click="labelAction('pull')">回导标签</button>
-     </div>
-     <p v-if="labelError" class="message error" role="alert">{{labelError}}</p>
-     <div class="sample-gallery">
-      <article class="sample-tile" v-for="s in filtered" :key="s.run_id+s.sample_id">
-       <button class="sample-visual" @click="openSample(s)"><img :src="s.url" :alt="s.sample_id" loading="lazy"><svg :viewBox="`0 0 ${s.width} ${s.height}`" class="candidate-overlay" aria-hidden="true"><rect v-for="(b,i) in s.boxes" :key="i" :x="b[0]" :y="b[1]" :width="b[2]-b[0]" :height="b[3]-b[1]"/></svg><span class="image-badge">{{s.source==='diffusion'?'SD增强':sn[s.route]}}</span><span class="image-action"><ScanLine :size="15"/>审核</span></button>
-       <div class="sample-caption"><div><strong>{{s.sample_id}}</strong><span>{{s.width}}×{{s.height}} · {{s.boxes.length}} 框</span></div><span class="badge" :class="s.review_status">{{sn[s.review_status]}}</span></div>
-      </article>
-     </div>
-     <div v-if="!filtered.length" class="empty-state"><Images :size="34"/><h2>暂无匹配样本</h2><p>调整筛选条件，或前往 3D 编辑器生成新批次。</p></div>
+     <BoxEditor v-if="selected" :sample="selected" :busy="busy" :continuous="continuousReview" :has-previous="Boolean(previousSample)" :parent="samples.find(s=>s.run_id===selected.run_id&&s.sample_id===selected.parent_id)" @save="saveReview" @previous="reviewPrevious" @close="selected=null;continuousReview=false"/>
+     <div class="filter-bar"><label class="search-field"><Search :size="17"/><input v-model="search" aria-label="搜索样本" placeholder="搜索样本或批次"></label><select v-model="runFilter" aria-label="批次筛选"><option value="all">全部生成批次</option><option v-for="r in sceneRuns" :key="r.id" :value="r.id">{{r.name}}</option></select><select v-model="source" aria-label="来源筛选"><option value="all">全部来源</option><option value="physics">物理生成</option><option value="preview">程序预览</option><option value="real">真实导入</option></select><select v-model="reviewFilter" aria-label="审核筛选"><option value="all">全部审核状态</option><option value="pending">待审核</option><option value="approved">已通过</option><option value="rejected">已剔除</option></select><select v-model="qualityFilter" aria-label="质量筛选"><option value="all">全部质量状态</option><option value="pass">自动筛选通过</option><option value="issue">需检查质量</option></select><span class="result-count">{{filtered.length}}张样本</span></div>
+     <div v-if="runFilter!=='all'" class="run-toolbar"><span><ScanLine :size="17"/>批次操作</span><button class="text-button" :disabled="busy" @click="act(()=>api(`/runs/${runFilter}/quality`,'POST'),'结构质检已重新计算')">重新质检</button><button class="text-button" :disabled="busy" @click="reviewNext">页内连续审核</button><button class="text-button" :disabled="labelBusy" @click="syncLabels">{{labelBusy?'后台同步中…':labelState?.connected?'重试/同步Label Studio':'连接并同步Label Studio'}}</button><button class="text-button" :disabled="busy||labelBusy||!labelState?.connected" @click="labelAction('pull')">回导外部人工标签</button></div>
+     <details v-if="runFilter!=='all'" class="integration-details"><summary>Label Studio 同步状态</summary><p class="context-note">直接在本页框选、修订并审核，只需平台登录。{{labelState?.connected?'Label Studio已连接；待同步 '+labelState.pending_sync+' 条审核记录。':'连接后，页内审核将通过后台接口同步到Label Studio。'}}<a v-if="labelState?.url&&localTools" :href="labelState.url" target="_blank" rel="noreferrer">完整工具（可选）</a><span v-if="labelState?.connected&&localTools">，完整工具需用 Label Studio 服务账号单独登录（账号见部署文档）</span><span v-if="labelState?.url&&!localTools">完整 Label Studio 只监听本机，远程成员请用本页审核；同步由后台完成，不影响审核结果。</span></p></details><p v-if="labelError" class="message error" role="alert">{{labelError}}</p>
+     <div class="sample-gallery"><article class="sample-tile" v-for="s in pagedSamples" :key="s.run_id+s.sample_id"><button class="sample-visual" @click="openSample(s)"><img :src="s.url" :alt="s.sample_id" loading="lazy"><svg :viewBox="`0 0 ${s.width} ${s.height}`" class="candidate-overlay" aria-hidden="true"><rect v-for="(b,i) in s.boxes" :key="i" :x="b[0]" :y="b[1]" :width="b[2]-b[0]" :height="b[3]-b[1]"/></svg><span class="image-badge">{{s.source==='diffusion'?'SD增强':sn[s.route]}}</span><span class="image-action"><ScanLine :size="16"/>检查与编辑</span></button><div class="sample-caption"><div><strong>{{s.sample_id}}</strong><span>{{s.width}} × {{s.height}} · {{s.boxes.length}}个候选框</span></div><span class="badge" :class="s.review_status">{{sn[s.review_status]}}</span></div><div class="sample-id"><span class="quality-dot" :class="{pass:s.quality?.auto_screen_pass}"></span>{{s.quality?(s.quality.auto_screen_pass===false?'需检查质量或候选框':s.quality.structural_pass?'结构质检通过':'结构质检有问题'):'尚无质检记录'}}</div></article></div><div v-if="pagedSamples.length<filtered.length" class="gallery-more"><button class="secondary" @click="samplePage++">加载更多（已显示 {{pagedSamples.length}} / {{filtered.length}} 张）</button></div><div v-if="!filtered.length" class="empty-state"><Images :size="36"/><h2>暂无符合条件的样本</h2><p>调整筛选条件或导入数据。</p></div>
     </template>
 
     <template v-else-if="page==='versions'">
-     <div class="version-layout">
-      <section class="form-panel">
-       <div class="section-heading"><h2>发布快照</h2><GitBranch :size="18"/></div>
-       <form @submit.prevent="createVersion" class="stacked-form">
-        <label>来源批次<select v-model="versionForm.run_id" required><option value="" disabled>选择批次</option><option v-for="r in runs" :key="r.id" :value="r.id">{{r.name}}（已通过 {{r.approved}}/{{r.count}}）</option></select></label>
-        <label>版本号<input v-model="versionForm.name" required pattern="[A-Za-z0-9][A-Za-z0-9_.-]{0,63}"></label>
-        <label class="checkbox-label"><input v-model="versionForm.research_snapshot" type="checkbox" required>确认冻结当前已审核样本为不可变快照</label>
-        <button class="primary" :disabled="busy||!canBuild"><GitBranch :size="15"/>{{busy?'发布中…':'发布 DVC 快照'}}</button>
-       </form>
-      </section>
-      <section class="version-history">
-       <div class="section-heading"><h2>历史版本</h2><span class="quiet-label">{{versions.length}} 个</span></div>
-       <div v-if="!versions.length" class="empty-state"><GitBranch :size="34"/><h3>暂无发布版本</h3><p>审核通过样本后即可冻结并导出 COCO / YOLO 数据集。</p><button class="text-button" @click="go('samples')">前往审核 <ArrowRight :size="15"/></button></div>
-       <article v-for="v in versions" :key="v.id" class="version-row">
-        <div class="section-heading"><h3>{{v.name}}</h3><span class="badge" :class="v.status">{{sn[v.status]}}</span></div>
-        <p v-if="v.status==='published'">{{v.result.count}} 张样本 · {{time(v.created)}}</p>
-        <p v-if="v.result.splits" class="context-note">训练 {{v.result.splits.train}} / 验证 {{v.result.splits.val}} / 测试 {{v.result.splits.test}}</p>
-        <a v-if="v.status==='published'" class="secondary small" :href="`/api/versions/${v.id}/download`"><Download :size="14"/>下载 COCO / YOLO</a>
-       </article>
-      </section>
-     </div>
+     <div class="version-layout"><section class="form-panel snapshot-panel"><div class="section-heading"><div><h2>创建研究快照</h2></div><GitBranch :size="20"/></div><form @submit.prevent="createVersion" class="snapshot-form"><label>发布范围<select v-model="versionScope"><option value="batch">单个批次</option><option value="physics">场景合成数据</option><option value="real">场景真实数据</option></select></label><label v-if="versionScope==='batch'">来源批次<select v-model="versionForm.run_id" required><option value="" disabled>选择已审核批次</option><option v-for="r in runs" :key="r.id" :value="r.id">{{r.name}} · 已通过{{r.approved}}/{{r.count}}</option></select></label><template v-if="versionScope!=='batch'"><label>场景<select v-model="versionScene"><option v-for="scene in datasetScenes" :key="scene.id" :value="scene.id">{{scene.label}}</option></select></label></template><p v-if="versionPreview?.source_run_ids" class="context-note">{{versionPreview.source_run_ids.length}} 个源批次 · {{versionPreview.approved}} 张已审核 · {{versionPreview.count}} 张可发布<template v-if="versionPreview.duplicates"> · 去重 {{versionPreview.duplicates}} 张</template></p><div v-if="versionPreview?.conflicts?.length" class="context-note"><p class="message error" role="alert">{{versionPreview.split_error}}</p><details v-for="(conflict,index) in versionPreview.conflicts" :key="conflict.sha256" open><summary>重复图 {{Number(index)+1}}</summary><div class="conflict-previews"><figure v-for="record in conflict.samples" :key="record.run_id+record.sample_id"><div class="conflict-picture" :style="{aspectRatio:record.width+'/'+record.height}"><img :src="record.image" :alt="record.sample_id"><svg :viewBox="`0 0 ${record.width} ${record.height}`" aria-hidden="true"><rect v-for="(box,k) in record.boxes" :key="k" :x="box[0]" :y="box[1]" :width="box[2]-box[0]" :height="box[3]-box[1]"/></svg></div><figcaption><a :href="reviewSampleLink(record.run_id,record.sample_id)" target="_blank" rel="noopener">{{record.run_name}} · 打开审核</a></figcaption></figure></div></details><button type="button" class="secondary small" @click="versionPreviewRefresh++">重新检查</button></div><p v-else-if="versionPreview?.split_error" class="message error" role="alert">{{versionPreview.split_error}}</p><p v-else-if="versionPreview?.splits" class="context-note">训练 {{versionPreview.splits.train}} / 验证 {{versionPreview.splits.val}} / 测试 {{versionPreview.splits.test}} · 同源组不跨集合</p><p v-else-if="versionPreviewError" class="message error" role="alert">{{versionPreviewError}}</p><p v-else class="context-note" role="status">正在核对可发布样本</p><label>版本名称<input v-model="versionForm.name" required pattern="[A-Za-z0-9][A-Za-z0-9_.-]{0,63}"></label><label class="checkbox-label"><input v-model="versionForm.research_snapshot" type="checkbox" required>确认这是研究快照，不代表课程正式验收通过</label><button class="primary" :disabled="busy||!versionPreview?.splits||!canBuild"><GitBranch :size="16"/>{{busy?'DVC提交与备份中…':'冻结并发布DVC快照'}}</button></form><div class="snapshot-foot"><p class="context-note">只纳入人工审核通过的样本。图像、标签和分组被冻结；旧版本不能覆盖。合成数据用于训练补样。验证和测试使用独立的真实数据版本。</p><ol class="compact-steps"><li>检查人工审核、哈希、结构与重复</li><li>保留来源组；真实版本按组划分</li><li>DVC add → Git commit → DVC push</li><li>核验本地备份后开放COCO / YOLO下载</li></ol></div></section><section class="version-history"><div class="section-heading"><div><h2>版本记录</h2></div><span class="quiet-label">{{versions.length}}个快照</span></div><div v-if="!versions.length" class="empty-state"><GitBranch :size="36"/><h3>先审核，再发布</h3><p>没有已审核数据时，平台会阻止发布。</p><button class="text-button" @click="go('samples')">去审核样本 <ArrowRight :size="16"/></button></div><div v-else class="version-grid"><article v-for="v in versions" :key="v.id" class="version-row"><div class="section-heading"><h3>{{v.name}}</h3><span class="badge" :class="v.status">{{v.result.superseded_by?'已替代':v.result.curation_note?'开发诊断':sn[v.status]}}</span></div><p v-if="v.status==='published'">{{v.result.count}}张已审核样本 · COCO / YOLO</p><p v-if="v.result.scene_selection" class="context-note">{{versionSceneName(v.result.scene_selection.scene)}} · {{v.result.scene_selection.route==='real'?'真实':'合成'}} · {{v.result.scene_selection.source_run_ids.length}} 个源批次</p><p v-if="v.result.commit" class="commit-code">Git {{v.result.commit.slice(0,12)}} · {{time(v.created)}}</p><p v-if="v.result.superseded_by" class="context-note">已由 {{v.result.superseded_by.name}} 替代。</p><p v-else-if="v.result.splits" class="context-note">训练{{v.result.splits.train}} / 验证{{v.result.splits.val}} / 测试{{v.result.splits.test}} · 同源组不跨集合</p><p v-if="v.result.split_policy==='training_only'" class="context-note">合成训练包 · 验证与测试使用配套真实数据</p><p v-if="v.result.legacy_synthetic_holdout&&!v.result.superseded_by" class="context-note">历史划分含合成验证图或测试图，重新发布为合成训练包后可下载。</p><p class="context-note">{{v.result.backup||v.result.error}}</p><a v-if="v.status==='published'&&!v.result.superseded_by&&!v.result.legacy_synthetic_holdout" class="secondary small" :href="`/api/versions/${v.id}/download`"><Download :size="15"/>下载数据集</a></article></div></section></div>
     </template>
 
     <template v-else-if="page==='evaluation'">
-     <EvaluationWorkbench :key="project" :project="project" :runs="runs" :versions="versions" :experiments="experiments" :jobs="jobs" :busy="busy" :execute="evaluationAction" @import="go('samples');showImport=true" @review="go('samples')" @job="id=>{selectedJob=jobs.find(j=>j.id===id);go('jobs')}"/>
+     <EvaluationWorkbench :key="project" :project="project" :runs="runs" :versions="versions" :experiments="experiments" :jobs="jobs" :samples="samples" :busy="busy" :execute="evaluationAction" @import="go('samples');showImport=true" @review="go('samples');selectDatasetScene('all');source='physics';reviewFilter='pending';qualityFilter='all';search=''" @versions="openRealVersions" @job="id=>{selectedJob=jobs.find(j=>j.id===id);go('jobs')}"/>
     </template>
 
     <template v-else-if="page==='members'">
@@ -371,7 +454,7 @@ onUnmounted(()=>{clearInterval(timer);clearTimeout(toastTimer)})
       <section class="runtime-panel">
        <div class="section-heading"><div><span class="sec-kicker">RUNTIME</span><h2>服务状态</h2></div><span class="badge neutral">{{settings?.database}}</span></div>
        <div class="integration-list"><div v-for="s in settings?.stacks||[]" :key="s.name"><span class="integration-glyph"><component :is="[Activity,Box,Zap,ScanLine,GitBranch,Layers][settings?.stacks.indexOf(s)]" :size="16"/></span><strong>{{s.name}}</strong><span>{{s.purpose}}</span><span class="badge" :class="s.status==='ready'||s.status==='worker'?'approved':'pending'">{{s.status==='ready'?'就绪':s.status==='worker'?'在线':s.status==='configure'?'待配置':'离线'}}</span></div></div>
-       <div class="button-row external-tools"><a href="/docs" target="_blank" class="text-button">OpenAPI <ArrowUpRight :size="14"/></a><a href="http://localhost:9090" target="_blank" class="text-button">Prometheus <ArrowUpRight :size="14"/></a><a href="http://localhost:3001" target="_blank" class="text-button">Grafana <ArrowUpRight :size="14"/></a></div>
+       <div class="button-row external-tools"><a href="/docs" target="_blank" class="text-button">OpenAPI <ArrowUpRight :size="14"/></a><a v-if="localTools" href="http://localhost:9090" target="_blank" class="text-button">Prometheus <ArrowUpRight :size="14"/></a><a v-if="localTools" href="http://localhost:3001" target="_blank" class="text-button">Grafana <ArrowUpRight :size="14"/></a><a v-if="localTools" href="http://localhost:9000" target="_blank" class="text-button">SonarQube <ArrowUpRight :size="14"/></a></div>
       </section>
       <section v-if="canManageUsers" class="form-panel">
        <div class="section-heading"><div><span class="sec-kicker">INTEGRATION</span><h2>Label Studio</h2></div><Settings2 :size="17"/></div>
@@ -384,7 +467,7 @@ onUnmounted(()=>{clearInterval(timer);clearTimeout(toastTimer)})
      </div>
      <section class="criteria-section" v-reveal>
       <div class="section-heading"><div><span class="sec-kicker">ACCEPTANCE</span><h2>验收指标</h2></div></div>
-      <div class="data-table-wrap"><table><thead><tr><th>指标</th><th>目标</th><th>当前状态</th><th>结论</th></tr></thead><tbody><tr v-for="c in engineering.criteria" :key="c.id"><td><strong>{{c.name}}</strong><small>{{c.id}}</small></td><td>{{c.target}}</td><td>{{typeof c.actual==='string'?c.actual:JSON.stringify(c.actual)}}</td><td><span class="badge pending">{{c.status}}</span></td></tr></tbody></table></div>
+      <div class="data-table-wrap"><table><thead><tr><th>指标</th><th>目标</th><th>当前证据</th><th>结论</th></tr></thead><tbody><tr v-for="c in engineering.criteria" :key="c.id"><td><strong>{{c.name}}</strong><small>{{c.id}}</small></td><td>{{c.target}}</td><td><p>{{evidenceText(c.actual)}}</p><details v-if="c.actual&&typeof c.actual==='object'" class="evidence-raw"><summary>查看原始数据</summary><pre>{{JSON.stringify(c.actual,null,1)}}</pre></details></td><td><span class="badge pending">{{c.status}}</span></td></tr></tbody></table></div>
      </section>
     </template>
     </div>

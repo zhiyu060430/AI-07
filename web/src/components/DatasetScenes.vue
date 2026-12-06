@@ -1,0 +1,64 @@
+<script setup lang="ts">
+import {computed} from 'vue'
+import {datasetScenes} from './datasetScenes'
+
+const props=defineProps<{samples:any[],sceneFor:(sample:any)=>string|null,active:string}>()
+const emit=defineEmits<{select:[type:string,source?:string],versions:[]}>()
+const cards=computed(()=>{
+ const groups=new Map<string,any[]>()
+ for(const sample of props.samples){
+  const scene=props.sceneFor(sample)
+  if(scene===null)continue
+  if(!groups.has(scene))groups.set(scene,[])
+  groups.get(scene)!.push(sample)
+ }
+ return datasetScenes.map(scene=>{
+  const collection=groups.get(scene.id)??[]
+  const all=collection.filter(sample=>sample.route==='physics')
+  const real=collection.filter(sample=>sample.route==='real'&&sample.review_status==='approved')
+  const realCount=new Set(real.map(sample=>sample.source_file_sha256||sample.sha256)).size
+  const approved=all.filter(sample=>sample.review_status==='approved')
+  const pending=all.filter(sample=>sample.review_status==='pending')
+  return {...scene,total:all.length,pending:pending.length,approved:approved.length,realCount,
+          realGroups:new Set(real.map(sample=>sample.group_id).filter(Boolean)).size,
+          batches:new Set(all.map(sample=>sample.run_id)).size,image:(approved[0]??pending[0])?.url}
+ })
+})
+</script>
+
+<template>
+ <section class="scene-library" aria-label="场景数据集">
+  <header><h2>场景数据集</h2><div class="button-row"><button v-if="active!=='all'" type="button" class="text-button" @click="emit('select','all')">清除场景筛选</button><button type="button" class="text-button" @click="emit('select','unclassified','real')">待归类真实图</button><button type="button" class="text-button" @click="emit('versions')">查看已发布版本</button></div></header>
+  <div class="scene-library-grid">
+   <article v-for="card in cards" :key="card.id">
+    <button type="button" :aria-pressed="active===card.id" @click="emit('select',card.id,'physics')">
+    <img v-if="card.image" :src="card.image" alt="" loading="lazy">
+    <span class="scene-library-caption">
+     <strong>{{card.label}}</strong>
+     <small v-if="card.total">{{card.batches}} 批 · {{card.total}} 张</small>
+     <small v-else>暂无样本</small>
+     <small v-if="card.total">已通过 {{card.approved}} · 待审核 {{card.pending}}<template v-if="card.total-card.approved-card.pending>0"> · 已剔除 {{card.total-card.approved-card.pending}}</template></small>
+    </span>
+    </button>
+    <button type="button" class="scene-library-real" @click="emit('select',card.id,'real')">
+     <strong>同场景真实 {{card.realCount}} / 100</strong>
+     <small>{{card.realCount<100?`还差 ${100-card.realCount} 张`:'达标'}} · {{card.realGroups}} 个来源组</small>
+    </button>
+   </article>
+  </div>
+  <p v-if="active==='negative'" class="context-note">已有无火候选主要来自仿真起火前的帧，审核时请确认画面无可见火焰。</p>
+ </section>
+</template>
+
+<style scoped>
+.scene-library{margin-bottom:24px}
+header{display:flex;justify-content:space-between;align-items:center;gap:12px;margin-bottom:12px}
+.scene-library-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,150px),1fr));gap:12px}
+.scene-library-grid button{background:var(--surface);border:1px solid var(--line);border-radius:10px;color:var(--ink);padding:0;text-align:left;overflow:hidden;align-self:stretch;display:flex;flex-direction:column}
+.scene-library-grid article{display:grid;grid-template-rows:1fr auto;gap:5px}
+.scene-library-grid .scene-library-real{padding:7px 12px;gap:3px}
+.scene-library-grid button[aria-pressed=true]{border-color:var(--orange);background:var(--soft)}
+.scene-library-grid img{width:100%;height:88px;object-fit:cover;display:block}
+.scene-library-caption{display:grid;gap:3px;padding:10px 12px}
+small{color:var(--muted);font-variant-numeric:tabular-nums}
+</style>
