@@ -9,7 +9,6 @@ from __future__ import annotations
 
 import math
 import numpy as np
-from scipy.ndimage import find_objects, label
 
 SCHEMA = "ai07.fds-features.v1"
 OBSTRUCTION_SOOT_THRESHOLD = 0.05  # kg/m3; FDS fills solid cells with bulk density (~1.16)
@@ -22,6 +21,30 @@ def _clean_soot(soot: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
     solid = soot > OBSTRUCTION_SOOT_THRESHOLD
     cleaned = np.where(solid, np.float32(0.0), np.maximum(soot, 0.0))
     return cleaned, solid
+
+
+def _connected_components_3d(mask: np.ndarray) -> list[np.ndarray]:
+    """Pure-NumPy 6-connected component extraction on active voxels (no scipy needed)."""
+    coords = np.argwhere(mask)
+    if coords.size == 0:
+        return []
+    unvisited = {tuple(int(v) for v in pt) for pt in coords}
+    groups = []
+    neighbors = ((1, 0, 0), (-1, 0, 0), (0, 1, 0), (0, -1, 0), (0, 0, 1), (0, 0, -1))
+    while unvisited:
+        start = unvisited.pop()
+        stack = [start]
+        comp = [start]
+        while stack:
+            cx, cy, cz = stack.pop()
+            for dx, dy, dz in neighbors:
+                nxt = (cx + dx, cy + dy, cz + dz)
+                if nxt in unvisited:
+                    unvisited.remove(nxt)
+                    stack.append(nxt)
+                    comp.append(nxt)
+        groups.append(np.asarray(comp, dtype=np.intp))
+    return groups
 
 
 def _active_fires(
@@ -38,43 +61,42 @@ def _active_fires(
     mask = hrrpuv > cutoff
     if not mask.any():
         return []
-    components, count = label(mask)
     fires = []
-    for idx, slc in enumerate(find_objects(components), 1):
-        if slc is None:
-            continue
-        sub_mask = components[slc] == idx
-        weights = np.where(sub_mask, np.maximum(hrrpuv[slc], 0.0), 0.0)
+    for pts in _connected_components_3d(mask):
+        ix, iy, iz = pts[:, 0], pts[:, 1], pts[:, 2]
+        weights = np.maximum(hrrpuv[ix, iy, iz].astype(np.float64), 0.0)
         total = float(weights.sum())
         if total <= 1e-9:
             continue
-        sx, sy, sz = x[slc[0]], y[slc[1]], z[slc[2]]
-        cx = float((weights.sum(axis=(1, 2)) * sx).sum() / total)
-        cy = float((weights.sum(axis=(0, 2)) * sy).sum() / total)
-        cz = float((weights.sum(axis=(0, 1)) * sz).sum() / total)
+        px, py, pz = x[ix], y[iy], z[iz]
+        cx = float((weights * px).sum() / total)
+        cy = float((weights * py).sum() / total)
+        cz = float((weights * pz).sum() / total)
 
         # Estimate plume lean (dx/dz, dy/dz) from lower vs upper half of flame zone.
         tilt_x = 0.0
         tilt_y = 0.0
-        if len(sz) >= 2:
-            mid = len(sz) // 2
-            low_w = weights[:, :, :mid]
-            high_w = weights[:, :, mid:]
-            lw_sum, hw_sum = float(low_w.sum()), float(high_w.sum())
+        z_min_v, z_max_v = float(pz.min()), float(pz.max())
+        if z_max_v > z_min_v + 1e-6:
+            z_mid = 0.5 * (z_min_v + z_max_v)
+            low_sel = pz <= z_mid
+            high_sel = pz > z_mid
+            lw_sum = float(weights[low_sel].sum())
+            hw_sum = float(weights[high_sel].sum())
             if lw_sum > 1e-9 and hw_sum > 1e-9:
-                low_x = float((low_w.sum(axis=(1, 2)) * sx).sum() / lw_sum)
-                low_y = float((low_w.sum(axis=(0, 2)) * sy).sum() / lw_sum)
-                low_z = float((low_w.sum(axis=(0, 1)) * sz[:mid]).sum() / lw_sum)
-                high_x = float((high_w.sum(axis=(1, 2)) * sx).sum() / hw_sum)
-                high_y = float((high_w.sum(axis=(0, 2)) * sy).sum() / hw_sum)
-                high_z = float((high_w.sum(axis=(0, 1)) * sz[mid:]).sum() / hw_sum)
+                low_x = float((weights[low_sel] * px[low_sel]).sum() / lw_sum)
+                low_y = float((weights[low_sel] * py[low_sel]).sum() / lw_sum)
+                low_z = float((weights[low_sel] * pz[low_sel]).sum() / lw_sum)
+                high_x = float((weights[high_sel] * px[high_sel]).sum() / hw_sum)
+                high_y = float((weights[high_sel] * py[high_sel]).sum() / hw_sum)
+                high_z = float((weights[high_sel] * pz[high_sel]).sum() / hw_sum)
                 span_z = max(high_z - low_z, dz)
                 tilt_x = float(np.clip((high_x - low_x) / span_z, -2.5, 2.5))
                 tilt_y = float(np.clip((high_y - low_y) / span_z, -2.5, 2.5))
 
-        x0, x1 = float(sx[0] - dx / 2), float(sx[-1] + dx / 2)
-        y0, y1 = float(sy[0] - dy / 2), float(sy[-1] + dy / 2)
-        z0, z1 = float(sz[0] - dz / 2), float(sz[-1] + dz / 2)
+        x0, x1 = float(px.min() - dx / 2), float(px.max() + dx / 2)
+        y0, y1 = float(py.min() - dy / 2), float(py.max() + dy / 2)
+        z0, z1 = float(z_min_v - dz / 2), float(z_max_v + dz / 2)
         fires.append(
             {
                 "center_m": [round(cx, 4), round(cy, 4), round(cz, 4)],
