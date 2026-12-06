@@ -102,7 +102,6 @@ const templateCategories=computed(()=>{
 })
 const filteredTemplates=computed(()=>templateCategory.value==='all'?templates.value:templates.value.filter(t=>t.base_scenario===templateCategory.value))
 const sceneJobs=computed(()=>jobsForScene(sceneId.value))
-const hasNonFdsSuccess=computed(()=>sceneJobs.value.some(job=>job.status==='succeeded'&&(job.kind==='editor'||(job.kind==='video'&&job.payload.route!=='physics'))))
 const sources=computed(()=>sceneJobs.value.filter(job=>job.kind==='video'&&job.status==='succeeded'&&
  job.payload.route==='physics'&&job.result.video_url&&job.payload.scene_revision===scene.value?.config.editor_scene?.revision)
  .sort((a,b)=>Number(Boolean(a.payload.real_reference))-Number(Boolean(b.payload.real_reference))))
@@ -423,8 +422,7 @@ onUnmounted(()=>{
      <button v-else-if="!source&&error" type="button" class="text-button" @click="refresh">重试读取工况</button>
     </div>
     <p v-if="!source&&!jobsLoading&&!solving&&scene" class="context-note fds-tip">
-     <template v-if="hasNonFdsSuccess">当前场景已有写实 Blender 渲染结果，但多条件批量合成需复用 FDS 物理场。请在「配置仿真参数」中选择「FDS 物理场」运行一次仿真。</template>
-     <template v-else>完成当前场景的 FDS 物理场仿真后，即可在此复用物理场批量合成训练数据。</template>
+     完成当前场景的 FDS 物理场仿真后，即可在此复用物理场批量合成训练数据。
     </p>
      </div>
 

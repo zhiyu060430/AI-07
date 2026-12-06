@@ -6,10 +6,10 @@ import {PhysicalPlayback} from './PhysicalPlayback.jsx'
 import {SynthesisPanel} from './SynthesisPanel.jsx'
 
 export function useOriginalPanels({api,prefix,project,scene,draft,dirty,save,notify,fail,setTab}){
- // 默认使用高拟真 Blender Mantaflow 引擎，同时保留 FDS 物理场作为可选路线
- const [generation,setGeneration]=useState({...INITIAL_GENERATION,viewpoints:['侧视'],frame_count:24})
+ // 仅保留 FDS 物理场求解 -> Blender 渲染途径
+ const [generation,setGeneration]=useState({...INITIAL_GENERATION,viewpoints:['侧视'],weathers:['晴'],augmentations:[],frame_count:24})
  const [jobs,setJobs]=useState([]),[open,setOpen]=useState(null),[submitting,setSubmitting]=useState(false)
- const [engine,setEngine]=useState('blender'),[duration,setDuration]=useState(12)
+ const [duration,setDuration]=useState(12)
  const [tuning,setTuning]=useState(null)
  const [primaryRamp,setPrimaryRamp]=useState(''),[secondaryRamp,setSecondaryRamp]=useState('')
  const [independent,setIndependent]=useState(()=>new URLSearchParams(location.search).get('reference_mode')==='independent')
@@ -22,14 +22,14 @@ export function useOriginalPanels({api,prefix,project,scene,draft,dirty,save,not
 
  useEffect(()=>{
   let active=true;setRecommendation(null);setMeshError('')
-  if(!scene||!draft||engine!=='fds')return
+  if(!scene||!draft)return
   const timer=setTimeout(()=>{
    api(prefix+'/scene-editor/grid-recommendation','POST',{scene_id:scene.id,editor_scene:draft,temperature:generation.temperature})
     .then(v=>{if(active)setRecommendation(v)})
     .catch(e=>{if(active)setMeshError(e.message)})
   },350)
   return()=>{active=false;clearTimeout(timer)}
- },[scene?.id,JSON.stringify(draft),generation.temperature,engine])
+ },[scene?.id,JSON.stringify(draft),generation.temperature])
 
  const recommended=recommendation?.recommended?.cell_size_m
  const cellSize=mesh==='auto'?recommended:Number(mesh),cells=cellSize?countCells(cellSize):null
@@ -38,16 +38,16 @@ export function useOriginalPanels({api,prefix,project,scene,draft,dirty,save,not
   if(!scene)return
   setTuning(null);setPrimaryRamp('');setSecondaryRamp('')
   if(wideSmallFlame){
-   previousSettings.current??={engine,mesh,duration,generation}
+   previousSettings.current??={mesh,duration,generation}
    const saved=scene.config
-   setEngine('fds');setMesh(String(saved.cell_size_m));setDuration(saved.duration_s)
+   setMesh(String(saved.cell_size_m));setDuration(saved.duration_s)
    setGeneration({...INITIAL_GENERATION,temperature:saved.ambient_temperature_c,humidity:saved.ambient_relative_humidity_pct,
     wind_speed:Math.abs(saved.wind_m_s),wind_axis:`${saved.wind_m_s<0?'-':'+'}${saved.wind_axis}`,
-    seed:saved.seed,frame_count:saved.output_frames,viewpoints:['侧视'],weathers:[saved.physical_weather]})
+    seed:saved.seed,frame_count:saved.output_frames,viewpoints:['侧视'],weathers:[saved.physical_weather],augmentations:[]})
   }else if(previousSettings.current){
    const saved=previousSettings.current
    previousSettings.current=null
-   setEngine(saved.engine);setMesh(saved.mesh);setDuration(saved.duration);setGeneration({...saved.generation,wind_axis:'+x'})
+   setMesh(saved.mesh);setDuration(saved.duration);setGeneration({...saved.generation,wind_axis:'+x'})
   }else setGeneration(g=>({...g,wind_axis:'+x'}))
   setOpen(new URLSearchParams(location.search).get('job'));refresh()
   const timer=setInterval(refresh,3000);return()=>clearInterval(timer)
@@ -58,18 +58,12 @@ export function useOriginalPanels({api,prefix,project,scene,draft,dirty,save,not
   setSubmitting(true);setSubmitError('');fail('')
   try{
    const frames=Number(generation.frame_count)
-   if(engine==='fds'){
-    if(!Number.isInteger(frames)||frames<2||frames>48)throw new Error('FDS 模式下每视角帧数需在 2 至 48 之间')
-    if(!Number.isFinite(duration)||duration<3||duration>60)throw new Error('求解时长需在 3 至 60 秒之间')
-    if(mesh==='auto'&&!recommendation)throw new Error(meshError||'正在计算网格推荐，请稍候')
-   }else if(!Number.isInteger(frames)||frames<1||frames>48){
-    throw new Error('每视角帧数需在 1 至 48 之间')
-   }
+   if(!Number.isInteger(frames)||frames<2||frames>48)throw new Error('FDS 模式下每视角帧数需在 2 至 48 之间')
+   if(!Number.isFinite(duration)||duration<3||duration>60)throw new Error('求解时长需在 3 至 60 秒之间')
+   if(mesh==='auto'&&!recommendation)throw new Error(meshError||'正在计算网格推荐，请稍候')
    const row=dirty||!scene.config.editor_scene?await save():scene
    if(!row)return
-   const cleanGeneration=engine==='fds'
-    ?{...generation,weathers:generation.weathers.filter(w=>w!=='雪'),augmentations:[]}
-    :generation
+   const cleanGeneration={...generation,weathers:generation.weathers.filter(w=>w!=='雪'),augmentations:[]}
    if(!cleanGeneration.weathers.length)throw new Error('请至少选择一个天气条件')
    const job=await api(prefix+'/scene-editor/generate','POST',{
     scene_id:scene.id,
@@ -77,30 +71,28 @@ export function useOriginalPanels({api,prefix,project,scene,draft,dirty,save,not
     reference_mode:independent?'independent':'linked',
     generation:{
      ...cleanGeneration,
-     engine,
-     ...(engine==='fds'?{
-      duration_s:duration,
-      cell_size_m:cellSize,
-      mesh_policy:mesh==='auto'?'auto':'manual',
-      ...(primaryRamp?{ramp_up_s:Number(primaryRamp)}:{}),
-      ...(secondaryRamp?{secondary_ramp_up_s:Number(secondaryRamp)}:{})
-     }:{})
+     engine:'fds',
+     duration_s:duration,
+     cell_size_m:cellSize,
+     mesh_policy:mesh==='auto'?'auto':'manual',
+     ...(primaryRamp?{ramp_up_s:Number(primaryRamp)}:{}),
+     ...(secondaryRamp?{secondary_ramp_up_s:Number(secondaryRamp)}:{})
     },
-    ...(engine==='fds'&&tuning?.scene_id===scene.id?{tuning}:{}),
+    ...(tuning?.scene_id===scene.id?{tuning}:{}),
     idempotency_key:crypto.randomUUID()
    })
    await refresh();setOpen(job.id);setTab('jobs')
-   notify((job.batch_jobs?.length>1?'已创建'+job.batch_jobs.length+'个独立FDS工况；':'')+'已提交 '+(engine==='blender'?'写实 Blender':'FDS 物理场')+' 仿真任务')
+   notify((job.batch_jobs?.length>1?'已创建'+job.batch_jobs.length+'个独立FDS工况；':'')+'已提交 FDS 物理场仿真任务')
   }catch(e){setSubmitError(e.message);fail(e.message);setTab('render')}finally{setSubmitting(false)}
  }
 
  const send=async ids=>{try{await originalApi('/api/v1/review-queue',{method:'POST',body:JSON.stringify({samples:ids})});notify('已送入主平台待审核队列；尚未批准或发布');return true}catch(e){fail(e.message);return false}}
- const catalog={weathers:['晴','雨','雪'],viewpoints:['侧视','俯视','第一人称'],augmentations:['噪声','模糊','光照变化'],frame_count:{max:48}}
+ const catalog={weathers:['晴','雨'],viewpoints:['侧视','俯视','第一人称'],augmentations:[],frame_count:{max:48}}
  const applyReferenceConditions=facts=>{const patch={};if(facts.temperature_c?.value!=null)patch.temperature=facts.temperature_c.value;if(facts.humidity_pct?.value!=null)patch.humidity=facts.humidity_pct.value;if(['晴','雨'].includes(facts.weather?.value))patch.weathers=[facts.weather.value];setGeneration(g=>({...g,...patch}));notify(Object.keys(patch).length?'已填入参照中记录的温湿度或晴雨设置；请核对来源，风速风向仍需手动设置':'参照没有可直接填入的已知条件，请手动核对工况')}
  const applyTuning=({input,report})=>{
   setGeneration(g=>({...g,...Object.fromEntries(report.suggestions.map(item=>[item.field,item.value]))}))
   if(input.reference_id)setIndependent(false)
-  setTuning(input);setEngine('fds');setTab('render');notify('已填入 FDS 参数，请核对后提交作业')
+  setTuning(input);setTab('render');notify('已填入 FDS 参数，请核对后提交作业')
  }
  function setReferenceBinding(linked){setIndependent(!linked);setTuning(null)}
 
@@ -109,12 +101,8 @@ export function useOriginalPanels({api,prefix,project,scene,draft,dirty,save,not
   {id:'render',label:'渲染',icon:Camera,content:<>
    {submitError&&<p className="editor-error" role="alert">{submitError}</p>}
    <div className="original-route">
-    <div className="engine-switch" role="radiogroup" aria-label="仿真引擎">
-     <button type="button" className={engine==='blender'?'active':''} onClick={()=>setEngine('blender')}>写实 Blender（推荐）</button>
-     <button type="button" className={engine==='fds'?'active':''} onClick={()=>{setEngine('fds');setGeneration(g=>({...g,frame_count:Math.max(2,Number(g.frame_count)||24),weathers:g.weathers.filter(w=>w!=='雪').length?g.weathers.filter(w=>w!=='雪'):['晴'],augmentations:[]}))}}>FDS 物理场</button>
-    </div>
-    <p className="engine-hint">{engine==='blender'?'Mantaflow 流体 + 物理黑体火焰渲染，默认推荐。':'FDS 三维物理场求解后交由 Blender 体积渲染。'}</p>
-    {engine==='fds'&&<details className="fds-advanced" open>
+    <p className="engine-hint">FDS 三维物理场求解后交由 Blender 渲染。</p>
+    <details className="fds-advanced" open>
      <summary>FDS 求解参数</summary>
      <label>网格尺寸
       <select aria-label="FDS网格尺寸" value={mesh} onChange={e=>setMesh(e.target.value)}>
@@ -138,11 +126,11 @@ export function useOriginalPanels({api,prefix,project,scene,draft,dirty,save,not
       <label>附加火点增长（秒）<input type="number" min="0.1" max={Math.max(0.5,duration-0.1)} step="0.1" placeholder={scene?.config?.secondary_ramp_up_s==null?'与主起火点相同':String(scene.config.secondary_ramp_up_s)} value={secondaryRamp} onChange={e=>setSecondaryRamp(e.target.value)}/></label>
       <p>达到设定热释放率所需时间，须短于求解时长（{duration} 秒）。</p>
      </details>
-    </details>}
+    </details>
    </div>
-   <GenerationSettings physicalMode={engine==='fds'} duration={duration} catalog={catalog} environment={draft?.scenario==='房间火灾'?'室内':'室外'} form={generation} setForm={setGeneration} submitting={submitting} blocked={engine==='fds'&&cells>120000?'网格数超出本机上限，请调大网格尺寸或缩小计算域':''} onSubmit={submit} notify={notify}/>
+   <GenerationSettings physicalMode={true} duration={duration} catalog={catalog} environment={draft?.scenario==='房间火灾'?'室内':'室外'} form={generation} setForm={setGeneration} submitting={submitting} blocked={cells>120000?'网格数超出本机上限，请调大网格尺寸或缩小计算域':''} onSubmit={submit} notify={notify}/>
   </>},
-  {id:'synthesis',label:'数据合成',icon:Sparkles,content:<SynthesisPanel project={project} sceneId={scene?.id} selectedJob={open} onOpenRender={()=>{setEngine('fds');setTab('render')}} onSubmitted={job=>{setOpen(job.id);refresh();notify('合成作业已提交')}}/>},
+  {id:'synthesis',label:'数据合成',icon:Sparkles,content:<SynthesisPanel project={project} sceneId={scene?.id} selectedJob={open} onOpenRender={()=>setTab('render')} onSubmitted={job=>{setOpen(job.id);refresh();notify('合成作业已提交')}}/>},
   {id:'jobs',label:'作业',icon:ListChecks,badge:jobs.some(j=>['running','queued'].includes(j.state)),content:<>
    {loadError&&<p className="editor-error" role="alert">{loadError}</p>}
    <div className="original-route">

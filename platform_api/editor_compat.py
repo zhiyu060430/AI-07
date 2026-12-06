@@ -21,7 +21,7 @@ def generation_spec(data):
     if not isinstance(data, dict):
         raise ValueError("生成参数必须为对象")
     d = {
-        "engine": "blender",
+        "engine": "fds",
         "wind_speed": 1.5,
         "temperature": 28,
         "humidity": 45,
@@ -35,8 +35,8 @@ def generation_spec(data):
         "wind_step": 0,
         **data,
     }
-    if d["engine"] not in {"blender", "fds"}:
-        raise ValueError("未知仿真引擎")
+    if d["engine"] != "fds":
+        raise ValueError("仅支持 FDS 物理场渲染途径")
     for key, low, high in [
         ("wind_speed", 0, 100),
         ("temperature", -80, 100),
@@ -198,12 +198,12 @@ def generate(project: str, data: dict, user=Depends(web.current_user), db=Depend
     recommendation = None
     if spec.get("mesh_policy", "manual") not in {"auto", "manual"}:
         raise ValueError("未知网格策略")
-    if spec["engine"] == "fds" and spec.get("mesh_policy") == "auto":
+    if spec.get("mesh_policy") == "auto":
         from fire_modeling.mesh_recommendation import recommend_mesh
 
         recommendation = recommend_mesh(base, raw)
         spec["cell_size_m"] = recommendation["recommended"]["cell_size_m"]
-    if spec["engine"] == "fds" and "cell_size_m" in spec:
+    if "cell_size_m" in spec:
         dx = float(spec["cell_size_m"])
         if not math.isfinite(dx) or not 0.05 <= dx <= 2:
             raise ValueError("FDS网格尺寸需在0.05至2米之间")
@@ -212,133 +212,115 @@ def generate(project: str, data: dict, user=Depends(web.current_user), db=Depend
     from .scene_editor import assert_assets
 
     assert_assets(web.ROOT, project, raw)
-    if spec["engine"] == "fds":
-        from fire_modeling.editor_contract import editor_fds_input
-        from dataclasses import replace
+    from fire_modeling.editor_contract import editor_fds_input
+    from dataclasses import replace
 
-        if spec["frame_count"] < 2:
-            raise ValueError("FDS视频至少需要2个时间帧")
-        duration = float(spec.get("duration_s", config.duration_s))
-        if not math.isfinite(duration) or not 3 <= duration <= 60:
-            raise ValueError("FDS求解时长需在3至60秒之间，且须长于火源增长时间")
-        config = replace(
-            config,
-            duration_s=duration,
-            output_frames=spec["frame_count"],
-            ambient_temperature_c=spec["temperature"],
-            ambient_relative_humidity_pct=spec["humidity"],
-            wind_m_s=0 if config.scene_type == "indoor" else spec["wind_speed"],
-            ramp_up_s=spec.get("ramp_up_s", config.ramp_up_s),
-            secondary_ramp_up_s=spec.get("secondary_ramp_up_s", config.secondary_ramp_up_s),
-        )
-        if not 0 < config.ramp_up_s < duration or (
-            config.secondary_ramp_up_s is not None and not 0 < config.secondary_ramp_up_s < duration
-        ):
-            raise ValueError("火源增长时间须短于 FDS 求解时长")
-        editor_fds_input(config)
-        wind_direction = spec.get("wind_axis", "+x")
-        wind_sign = -1 if wind_direction.startswith("-") else 1
-        tuning = None
-        if data.get("tuning") is not None:
-            request = data["tuning"]
-            if not isinstance(request, dict) or request.get("reference_id") != (
-                real_reference or {}
-            ).get("id"):
-                raise ValueError("请先关联建议所用的真实参照，再应用建议")
-            report = tuning_report(db, project, user, scene, request, spec["temperature"])
-            tuning = {
-                "keywords": request["keywords"].strip(),
-                "suggestions": report["suggestions"],
-                "reference_id": request.get("reference_id"),
-            }
-        planned = []
-        from fire_modeling.fds_weather import condition
+    if spec["frame_count"] < 2:
+        raise ValueError("FDS视频至少需要2个时间帧")
+    duration = float(spec.get("duration_s", config.duration_s))
+    if not math.isfinite(duration) or not 3 <= duration <= 60:
+        raise ValueError("FDS求解时长需在3至60秒之间，且须长于火源增长时间")
+    config = replace(
+        config,
+        duration_s=duration,
+        output_frames=spec["frame_count"],
+        ambient_temperature_c=spec["temperature"],
+        ambient_relative_humidity_pct=spec["humidity"],
+        wind_m_s=0 if config.scene_type == "indoor" else spec["wind_speed"],
+        ramp_up_s=spec.get("ramp_up_s", config.ramp_up_s),
+        secondary_ramp_up_s=spec.get("secondary_ramp_up_s", config.secondary_ramp_up_s),
+    )
+    if not 0 < config.ramp_up_s < duration or (
+        config.secondary_ramp_up_s is not None and not 0 < config.secondary_ramp_up_s < duration
+    ):
+        raise ValueError("火源增长时间须短于 FDS 求解时长")
+    editor_fds_input(config)
+    wind_direction = spec.get("wind_axis", "+x")
+    wind_sign = -1 if wind_direction.startswith("-") else 1
+    tuning = None
+    if data.get("tuning") is not None:
+        request = data["tuning"]
+        if not isinstance(request, dict) or request.get("reference_id") != (
+            real_reference or {}
+        ).get("id"):
+            raise ValueError("请先关联建议所用的真实参照，再应用建议")
+        report = tuning_report(db, project, user, scene, request, spec["temperature"])
+        tuning = {
+            "keywords": request["keywords"].strip(),
+            "suggestions": report["suggestions"],
+            "reference_id": request.get("reference_id"),
+        }
+    planned = []
+    from fire_modeling.fds_weather import condition
 
-        for weather in spec["weathers"]:
-            for repeat in range(spec["count"]):
-                actual = replace(
-                    config,
-                    physical_weather=weather,
-                    rain_mm_h=spec["rain_mm_h"] if weather == "雨" else 0,
-                    rain_diameter_um=spec["rain_diameter_um"],
-                    wind_axis=wind_direction[-1],
-                    wind_m_s=0
-                    if config.scene_type == "indoor"
-                    else wind_sign * (spec["wind_speed"] + repeat * spec["wind_step"]),
-                )
-                actual.validate()
-                web.simulation_config({"config": actual.to_dict()})
-                planned.append(
-                    (actual, {**spec, "weathers": [weather], "count": 1, "repeat_index": repeat})
-                )
-        key = str(data.get("idempotency_key", ""))
-        if not 8 <= len(key) <= 100:
-            raise ValueError("请求需包含8至100位幂等键")
-        import hashlib
-
-        jobs = []
-        for i, (actual, generation) in enumerate(planned):
-            childkey = (
-                key
-                if len(planned) == 1
-                else hashlib.sha256((key + ":fds-weather:" + str(i)).encode()).hexdigest()
+    for weather in spec["weathers"]:
+        for repeat in range(spec["count"]):
+            actual = replace(
+                config,
+                physical_weather=weather,
+                rain_mm_h=spec["rain_mm_h"] if weather == "雨" else 0,
+                rain_diameter_um=spec["rain_diameter_um"],
+                wind_axis=wind_direction[-1],
+                wind_m_s=0
+                if config.scene_type == "indoor"
+                else wind_sign * (spec["wind_speed"] + repeat * spec["wind_step"]),
             )
-            payload = {
-                "scene_id": scene.id,
-                "scene_revision": raw["revision"],
-                "config": actual.to_dict(),
-                "generation": generation,
-                "mesh_recommendation": recommendation,
-                "physical_conditions": condition(actual),
-                "name": scene.name
-                + " · "
-                + actual.physical_weather
-                + " · FDS"
-                + (f" · {i + 1}" if len(planned) > 1 else ""),
-                "route": "physics",
-                "enhance": False,
-                "idempotency_key": childkey,
-                "batch_key": hashlib.sha256(key.encode()).hexdigest(),
-            }
-            if real_reference:
-                payload["real_reference"] = real_reference
-            if tuning:
-                effective = {
-                    "temperature": actual.ambient_temperature_c,
-                    "humidity": actual.ambient_relative_humidity_pct,
-                    "wind_speed": abs(actual.wind_m_s),
-                    "wind_axis": wind_direction if actual.wind_m_s else None,
-                    "weathers": [actual.physical_weather],
-                    "rain_mm_h": actual.rain_mm_h,
-                }
-                payload["tuning"] = {
-                    **tuning,
-                    "effective": effective,
-                    "applied_fields": [
-                        s["field"]
-                        for s in tuning["suggestions"]
-                        if effective[s["field"]] == s["value"]
-                    ],
-                }
-            jobs.append(web.enqueue(db, project, user, payload, "video"))
-        return {**jobs[0], "batch_jobs": [j["id"] for j in jobs]}
-    return web.enqueue(
-        db,
-        project,
-        user,
-        {
+            actual.validate()
+            web.simulation_config({"config": actual.to_dict()})
+            planned.append(
+                (actual, {**spec, "weathers": [weather], "count": 1, "repeat_index": repeat})
+            )
+    key = str(data.get("idempotency_key", ""))
+    if not 8 <= len(key) <= 100:
+        raise ValueError("请求需包含8至100位幂等键")
+    import hashlib
+
+    jobs = []
+    for i, (actual, generation) in enumerate(planned):
+        childkey = (
+            key
+            if len(planned) == 1
+            else hashlib.sha256((key + ":fds-weather:" + str(i)).encode()).hexdigest()
+        )
+        payload = {
             "scene_id": scene.id,
             "scene_revision": raw["revision"],
-            "config": config.to_dict(),
-            "generation": spec,
-            "name": scene.name + " · 原版Mantaflow",
+            "config": actual.to_dict(),
+            "generation": generation,
+            "mesh_recommendation": recommendation,
+            "physical_conditions": condition(actual),
+            "name": scene.name
+            + " · "
+            + actual.physical_weather
+            + " · FDS"
+            + (f" · {i + 1}" if len(planned) > 1 else ""),
             "route": "physics",
             "enhance": False,
-            "real_reference": real_reference,
-            "idempotency_key": data.get("idempotency_key", ""),
-        },
-        "editor",
-    )
+            "idempotency_key": childkey,
+            "batch_key": hashlib.sha256(key.encode()).hexdigest(),
+        }
+        if real_reference:
+            payload["real_reference"] = real_reference
+        if tuning:
+            effective = {
+                "temperature": actual.ambient_temperature_c,
+                "humidity": actual.ambient_relative_humidity_pct,
+                "wind_speed": abs(actual.wind_m_s),
+                "wind_axis": wind_direction if actual.wind_m_s else None,
+                "weathers": [actual.physical_weather],
+                "rain_mm_h": actual.rain_mm_h,
+            }
+            payload["tuning"] = {
+                **tuning,
+                "effective": effective,
+                "applied_fields": [
+                    s["field"]
+                    for s in tuning["suggestions"]
+                    if effective[s["field"]] == s["value"]
+                ],
+            }
+        jobs.append(web.enqueue(db, project, user, payload, "video"))
+    return {**jobs[0], "batch_jobs": [j["id"] for j in jobs]}
 
 
 @router.post("/perturb-fds")

@@ -152,7 +152,6 @@ def main():
             "simulate-web",
             "render",
             "video",
-            "original",
             "enhance",
             "synthesis-render",
             "synthesis-enhance",
@@ -188,10 +187,6 @@ def main():
         (render_plan if a.stage == "synthesis-render" else augment_plan)(root, plan)
     elif a.stage in {"simulate", "simulate-web"}:
         simulate(config, root / "physics")
-    elif a.stage == "original":
-        from .original_editor import run_original
-
-        run_original(config, root, read_json(root / "generation.json"))
     elif a.stage == "video":
         from .video import render_video
 

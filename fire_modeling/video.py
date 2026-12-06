@@ -67,7 +67,9 @@ def _resolve_ffmpeg() -> str | None:
     return None
 
 
-def _encode_with_ffmpeg(out: Path, index: int, spec: dict, root_dir: Path, output: Path, ffmpeg_exe: str, log):
+def _encode_with_ffmpeg(
+    out: Path, index: int, spec: dict, root_dir: Path, output: Path, ffmpeg_exe: str, log
+):
     fps = int(spec["fps"])
     frames = spec.get("frames") or []
     if not frames:
@@ -78,7 +80,9 @@ def _encode_with_ffmpeg(out: Path, index: int, spec: dict, root_dir: Path, outpu
     last_path = None
     for i, entry in enumerate(frames):
         first = 1 + round((entry["time_s"] - start) * fps)
-        last = 1 + round((frames[i + 1]["time_s"] - start) * fps) if i + 1 < len(frames) else end + 1
+        last = (
+            1 + round((frames[i + 1]["time_s"] - start) * fps) if i + 1 < len(frames) else end + 1
+        )
         if last <= first:
             continue
         frame_path = (root_dir / entry["file"]).resolve().as_posix().replace("'", "'\\''")

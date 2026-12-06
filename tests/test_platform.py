@@ -66,7 +66,7 @@ def test_video_scene_revision_auth_and_resource_limits(client):
     assert client.post("/api/projects/ai07/jobs", json=data).status_code == 400
 
 
-def test_original_editor_submission_preserves_controls_and_scope(client):
+def test_scene_editor_submission_enforces_fds_route_and_scope(client):
     from fire_modeling.editor_contract import upstream
 
     raw = {
@@ -84,21 +84,29 @@ def test_original_editor_submission_preserves_controls_and_scope(client):
         "generation": {
             "frame_count": 4,
             "humidity": 62,
-            "weathers": ["雨", "雪"],
-            "augmentations": ["噪声"],
-            "count": 2,
+            "weathers": ["雨"],
+            "augmentations": [],
+            "count": 1,
             "wind_step": 0.4,
         },
         "idempotency_key": "original-port-001",
     }
     r = client.post("/api/projects/ai07/scene-editor/generate", json=body)
-    assert r.status_code == 200 and r.json()["kind"] == "editor"
+    assert r.status_code == 200 and r.json()["kind"] == "video"
+    assert r.json()["payload"]["route"] == "physics"
     assert r.json()["payload"]["generation"]["humidity"] == 62
     j = r.json()["id"]
     list_url = "/api/projects/ai07/scene-editor/compat/jobs"
     assert client.get(list_url + "?scene=room").json()["jobs"][0]["job_id"] == j
     assert client.get(list_url + "/" + j + "/stages").status_code == 200
     assert client.get("/api/projects/other/scene-editor/compat/jobs/" + j).status_code == 403
+    assert (
+        client.post(
+            "/api/projects/ai07/scene-editor/generate",
+            json={**body, "generation": {**body["generation"], "engine": "blender"}},
+        ).status_code
+        == 400
+    )
     bad = {**body, "generation": {"engine": "fds", "weathers": ["雪"]}}
     assert client.post("/api/projects/ai07/scene-editor/generate", json=bad).status_code == 400
     assert (

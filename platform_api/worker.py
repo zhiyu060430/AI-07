@@ -130,27 +130,6 @@ def command_plan(job):
             )
             for service, stage in stages
         ]
-    if job["kind"] == "editor":
-        write_json(host / "config.json", payload["config"])
-        write_json(host / "generation.json", payload["generation"])
-        name = f"ai07-{id}-original"
-        return [
-            (
-                "original",
-                compose
-                + [
-                    "--name",
-                    name,
-                    "blender",
-                    "original",
-                    "--config",
-                    container + "/config.json",
-                    "--root",
-                    container,
-                ],
-                name,
-            )
-        ]
     if job["kind"] == "video":
         write_json(host / "config.json", payload["config"])
         source = payload.get("resume_from")
