@@ -135,6 +135,23 @@ export function saveSceneThumbnail(
   return false
 }
 
+export function removeSceneThumbnail(
+  project: string,
+  sceneId: string,
+  storage?: Storage | null,
+): void {
+  const store = getStorage(storage)
+  if (!store || !project || !sceneId) return
+  const key = thumbnailKey(project, sceneId)
+  try {
+    store.removeItem(key)
+  } catch {
+    // ignore
+  }
+  const nextIndex = readIndex(store).filter((item) => item.key !== key)
+  writeIndex(store, nextIndex)
+}
+
 export function subscribeSceneThumbnails(onChange: () => void): () => void {
   if (typeof window === 'undefined') return () => {}
   const onStorage = (event: StorageEvent) => {

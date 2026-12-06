@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import {computed,nextTick,onMounted,onUnmounted,ref,watch} from 'vue'
-import {Flame,FolderKanban,LayoutDashboard,Images,GitBranch,ChartNoAxesCombined,ShieldCheck,ArrowUpRight,ArrowRight,Plus,Play,Search,RefreshCw,ChevronRight,LogIn,LogOut,Menu,X,Layers,Box,Activity,Download,CheckCircle2,AlertCircle,Upload,Users,UserPlus,Settings2,ScanLine,Zap,Eye} from 'lucide-vue-next'
+import {Flame,FolderKanban,LayoutDashboard,Images,GitBranch,ChartNoAxesCombined,ShieldCheck,ArrowUpRight,ArrowRight,Plus,Play,Search,RefreshCw,ChevronRight,LogIn,LogOut,Menu,X,Layers,Box,Activity,Download,CheckCircle2,AlertCircle,Upload,Users,UserPlus,Settings2,ScanLine,Zap,Eye,Trash2} from 'lucide-vue-next'
 import {api,time,statusNames as sn} from './api'
 import BoxEditor from './components/BoxEditor.vue'
 import BatchWorkflow from './components/BatchWorkflow.vue'
@@ -282,6 +282,52 @@ function onSceneCreated(created:any){
  notify(`已从预设新建场景「${created?.name||'新场景'}」`)
  void refresh(true)
 }
+function onSceneDeleted(deleted:any){
+ if(deleted)scenes.value=scenes.value.filter(s=>s.id!==deleted.id)
+ notify(`已删除场景「${deleted?.name||'场景'}」`)
+ void refresh(true)
+}
+type DeleteDialog={kind:'run'|'version';id:string;title:string;message:string}
+const deleteDialog=ref<DeleteDialog|null>(null),deleteDialogBusy=ref(false),deleteDialogError=ref('')
+function askDeleteRun(runId:string){
+ const target=(runs.value as any[]).find(r=>r.id===runId)
+ deleteDialogError.value=''
+ deleteDialog.value={
+  kind:'run',
+  id:runId,
+  title:'删除数据批次',
+  message:`确定删除批次「${target?.name||runId}」及其全部 ${target?.count??0} 张样本吗？若该批次已被数据版本或真实参照引用，需先删除对应版本或参照。`,
+ }
+}
+function askDeleteVersion(v:any){
+ deleteDialogError.value=''
+ deleteDialog.value={
+  kind:'version',
+  id:v.id,
+  title:'删除数据集版本',
+  message:`确定删除数据版本「${v.name}」及其导出的归档包吗？该操作不可恢复。`,
+ }
+}
+async function confirmDeleteDialog(){
+ if(!deleteDialog.value||deleteDialogBusy.value)return
+ const target=deleteDialog.value
+ deleteDialogBusy.value=true;deleteDialogError.value=''
+ try{
+  if(target.kind==='run'){
+   await api(`/runs/${encodeURIComponent(target.id)}`,'DELETE')
+   if(runFilter.value===target.id)runFilter.value='all'
+   if(selected.value?.run_id===target.id)selected.value=null
+   notify('已删除数据批次')
+  }else{
+   await api(`/versions/${encodeURIComponent(target.id)}`,'DELETE')
+   notify('已删除数据版本')
+   versionPreviewRefresh.value++
+  }
+  deleteDialog.value=null
+  await refresh(true)
+ }catch(e){deleteDialogError.value=(e as Error).message}
+ finally{deleteDialogBusy.value=false}
+}
 watch([page,project,()=>auth.value.user?.id],()=>{if(page.value==='members')loadMembers()},{immediate:true})
 onMounted(async()=>{
  window.addEventListener('hashchange',syncFromHash)
@@ -429,7 +475,7 @@ onUnmounted(()=>{window.removeEventListener('hashchange',syncFromHash);clearInte
 
     <template v-else-if="page==='scene-editor'"><SceneEditorPage :project="project"/></template>
     <template v-else-if="page==='simulation'||page==='generate'">
-     <FlameWorkbench :key="project" :project="project" :scenes="scenes" :runs="runs" :samples="samples" :can-build="canBuild" @samples="openTaskSamples" @sample="openTaskSample" @scene-created="onSceneCreated">
+     <FlameWorkbench :key="project" :project="project" :scenes="scenes" :runs="runs" :samples="samples" :can-build="canBuild" @samples="openTaskSamples" @sample="openTaskSample" @scene-created="onSceneCreated" @scene-deleted="onSceneDeleted">
       <template #default="{chooseReference}">
        <RealReferences :project="project" :runs="runs" :samples="samples" :run-id="runFilter" @select="chooseReference"/>
       </template>
@@ -463,13 +509,13 @@ onUnmounted(()=>{window.removeEventListener('hashchange',syncFromHash);clearInte
       </div>
      </div>
      <div class="filter-bar"><label class="search-field"><Search :size="17"/><input v-model="search" aria-label="搜索样本" placeholder="搜索样本或批次"></label><select v-model="runFilter" aria-label="批次筛选"><option value="all">全部生成批次</option><option v-for="r in sceneRuns" :key="r.id" :value="r.id">{{r.name}}</option></select><select v-model="source" aria-label="来源筛选"><option value="all">全部来源</option><option value="physics">物理生成</option><option value="preview">程序预览</option><option value="real">真实导入</option></select><select v-model="reviewFilter" aria-label="审核筛选"><option value="all">全部审核状态</option><option value="pending">待审核</option><option value="approved">已通过</option><option value="rejected">已剔除</option></select><select v-model="qualityFilter" aria-label="质量筛选"><option value="all">全部质量状态</option><option value="pass">自动筛选通过</option><option value="issue">需检查质量</option></select><span class="result-count">{{filtered.length}}张样本</span></div>
-     <div v-if="runFilter!=='all'" class="run-toolbar"><span><ScanLine :size="17"/>批次操作</span><button class="text-button" :disabled="busy" @click="act(()=>api(`/runs/${runFilter}/quality`,'POST'),'结构质检已重新计算')">重新质检</button><button class="text-button" :disabled="busy" @click="reviewNext">页内连续审核</button><button class="text-button" :disabled="labelBusy" @click="syncLabels">{{labelBusy?'后台同步中…':labelState?.connected?'重试/同步Label Studio':'连接并同步Label Studio'}}</button><button class="text-button" :disabled="busy||labelBusy||!labelState?.connected" @click="labelAction('pull')">回导外部人工标签</button></div>
+     <div v-if="runFilter!=='all'" class="run-toolbar"><span><ScanLine :size="17"/>批次操作</span><button class="text-button" :disabled="busy" @click="act(()=>api(`/runs/${runFilter}/quality`,'POST'),'结构质检已重新计算')">重新质检</button><button class="text-button" :disabled="busy" @click="reviewNext">页内连续审核</button><button class="text-button" :disabled="labelBusy" @click="syncLabels">{{labelBusy?'后台同步中…':labelState?.connected?'重试/同步Label Studio':'连接并同步Label Studio'}}</button><button class="text-button" :disabled="busy||labelBusy||!labelState?.connected" @click="labelAction('pull')">回导外部人工标签</button><button v-if="canBuild" class="text-button danger-link" :disabled="busy" @click="askDeleteRun(runFilter)"><Trash2 :size="14"/>删除批次</button></div>
      <details v-if="runFilter!=='all'" class="integration-details"><summary>Label Studio 同步状态</summary><p class="context-note">直接在本页框选、修订并审核，只需平台登录。{{labelState?.connected?'Label Studio已连接；待同步 '+labelState.pending_sync+' 条审核记录。':'连接后，页内审核将通过后台接口同步到Label Studio。'}}<a v-if="labelState?.url&&localTools" :href="labelState.url" target="_blank" rel="noreferrer">完整工具（可选）</a><span v-if="labelState?.connected&&localTools">，完整工具需用 Label Studio 服务账号单独登录（账号见部署文档）</span><span v-if="labelState?.url&&!localTools">完整 Label Studio 只监听本机，远程成员请用本页审核；同步由后台完成，不影响审核结果。</span></p></details><p v-if="labelError" class="message error" role="alert">{{labelError}}</p>
      <div class="sample-gallery"><article class="sample-tile" v-for="s in pagedSamples" :key="s.run_id+s.sample_id"><button class="sample-visual" @click="openSample(s)"><img :src="s.url" :alt="s.sample_id" loading="lazy"><svg :viewBox="`0 0 ${s.width} ${s.height}`" class="candidate-overlay" aria-hidden="true"><rect v-for="(b,i) in s.boxes" :key="i" :x="b[0]" :y="b[1]" :width="b[2]-b[0]" :height="b[3]-b[1]"/></svg><span class="image-badge">{{s.source==='diffusion'?'SD增强':sn[s.route]}}</span><span class="image-action"><ScanLine :size="16"/>检查与编辑</span></button><div class="sample-caption"><div><strong>{{s.sample_id}}</strong><span>{{s.width}} × {{s.height}} · {{s.boxes.length}}个候选框</span></div><span class="badge" :class="s.review_status">{{sn[s.review_status]}}</span></div><div class="sample-id"><span class="quality-dot" :class="{pass:s.quality?.auto_screen_pass}"></span>{{s.quality?(s.quality.auto_screen_pass===false?'需检查质量或候选框':s.quality.structural_pass?'结构质检通过':'结构质检有问题'):'尚无质检记录'}}</div></article></div><div v-if="pagedSamples.length<filtered.length" class="gallery-more"><button class="secondary" @click="samplePage++">加载更多（已显示 {{pagedSamples.length}} / {{filtered.length}} 张）</button></div><div v-if="!filtered.length" class="empty-state"><Images :size="36"/><h2>暂无符合条件的样本</h2><p>调整筛选条件或导入数据。</p></div>
     </template>
 
     <template v-else-if="page==='versions'">
-     <div class="version-layout"><section class="form-panel snapshot-panel"><div class="section-heading"><div><h2>发布数据版本</h2></div><GitBranch :size="20"/></div><form @submit.prevent="createVersion" class="snapshot-form"><label>发布范围<select v-model="versionScope"><option value="batch">单个批次</option><option value="physics">场景合成数据</option><option value="real">场景真实数据</option></select></label><label v-if="versionScope==='batch'">来源批次<select v-model="versionForm.run_id" required><option value="" disabled>选择已审核批次</option><option v-for="r in runs" :key="r.id" :value="r.id">{{r.name}} · 已通过 {{r.approved}}/{{r.count}}</option></select></label><template v-if="versionScope!=='batch'"><label>场景<select v-model="versionScene"><option v-for="scene in datasetScenes" :key="scene.id" :value="scene.id">{{scene.label}}</option></select></label></template><p v-if="versionPreview?.source_run_ids" class="context-note">{{versionPreview.source_run_ids.length}} 个源批次 · {{versionPreview.approved}} 张已审核 · {{versionPreview.count}} 张可发布<template v-if="versionPreview.duplicates"> · 去重 {{versionPreview.duplicates}} 张</template></p><div v-if="versionPreview?.conflicts?.length" class="context-note"><p class="message error" role="alert">{{versionPreview.split_error}}</p><details v-for="(conflict,index) in versionPreview.conflicts" :key="conflict.sha256" open><summary>重复图 {{Number(index)+1}}</summary><div class="conflict-previews"><figure v-for="record in conflict.samples" :key="record.run_id+record.sample_id"><div class="conflict-picture" :style="{aspectRatio:record.width+'/'+record.height}"><img :src="record.image" :alt="record.sample_id"><svg :viewBox="`0 0 ${record.width} ${record.height}`" aria-hidden="true"><rect v-for="(box,k) in record.boxes" :key="k" :x="box[0]" :y="box[1]" :width="box[2]-box[0]" :height="box[3]-box[1]"/></svg></div><figcaption><a :href="reviewSampleLink(record.run_id,record.sample_id)" target="_blank" rel="noopener">{{record.run_name}} · 打开审核</a></figcaption></figure></div></details><button type="button" class="secondary small" @click="versionPreviewRefresh++">重新检查</button></div><p v-else-if="versionPreview?.split_error" class="message error" role="alert">{{versionPreview.split_error}}</p><p v-else-if="versionPreview?.splits" class="context-note">训练 {{versionPreview.splits.train}} / 验证 {{versionPreview.splits.val}} / 测试 {{versionPreview.splits.test}} · 同源组不跨集合</p><p v-else-if="versionPreviewError" class="message error" role="alert">{{versionPreviewError}}</p><p v-else-if="versionScope==='batch'&&!versionForm.run_id" class="context-note">请先选择包含已审核样本的批次。</p><p v-else class="context-note" role="status">正在核对可发布样本…</p><label>版本名称<input v-model="versionForm.name" required pattern="[A-Za-z0-9][A-Za-z0-9_.-]{0,63}"></label><button class="primary" :disabled="busy||!versionPreview?.splits||!canBuild"><GitBranch :size="16"/>{{busy?'正在冻结并打包…':'发布数据版本'}}</button></form><div class="snapshot-foot"><p class="context-note">仅纳入人工审核通过的样本，发布后版本不可覆盖，支持导出标准 COCO / YOLO 数据集。</p><ol class="compact-steps"><li>校验审核状态、结构完整性与重复图像</li><li>按同源组划分训练 / 验证 / 测试集</li><li>生成不可变版本记录并完成本地归档</li><li>开放 COCO / YOLO 数据包下载</li></ol></div></section><section class="version-history"><div class="section-heading"><div><h2>版本记录</h2></div><span class="quiet-label">{{versions.length}} 个版本</span></div><div v-if="!versions.length" class="empty-state"><GitBranch :size="36"/><h3>先审核，再发布</h3><p>完成样本审核后，即可在此冻结并导出数据集版本。</p><button class="text-button" @click="go('samples')">去审核样本 <ArrowRight :size="16"/></button></div><div v-else class="version-grid"><article v-for="v in versions" :key="v.id" class="version-row"><div class="section-heading"><h3>{{v.name}}</h3><span class="badge" :class="v.status">{{v.result.superseded_by?'已替代':sn[v.status]}}</span></div><p v-if="v.status==='published'">{{v.result.count}} 张已审核样本 · COCO / YOLO</p><p v-if="v.result.scene_selection" class="context-note">{{versionSceneName(v.result.scene_selection.scene)}} · {{v.result.scene_selection.route==='real'?'真实':'合成'}} · {{v.result.scene_selection.source_run_ids.length}} 个源批次</p><p class="context-note">{{time(v.created)}}</p><p v-if="v.result.superseded_by" class="context-note">已由 {{v.result.superseded_by.name}} 替代。</p><p v-else-if="v.result.splits" class="context-note">训练 {{v.result.splits.train}} / 验证 {{v.result.splits.val}} / 测试 {{v.result.splits.test}}</p><p v-if="v.result.split_policy==='training_only'" class="context-note">合成训练包 · 验证与测试使用配套真实数据</p><p v-if="v.result.legacy_synthetic_holdout&&!v.result.superseded_by" class="context-note">历史划分含合成验证或测试图，重新发布后可下载。</p><p v-if="v.result.error" class="message error">{{v.result.error}}</p><a v-if="v.status==='published'&&!v.result.superseded_by&&!v.result.legacy_synthetic_holdout" class="secondary small" :href="`/api/versions/${v.id}/download`"><Download :size="15"/>下载数据集</a></article></div></section></div>
+     <div class="version-layout"><section class="form-panel snapshot-panel"><div class="section-heading"><div><h2>发布数据版本</h2></div><GitBranch :size="20"/></div><form @submit.prevent="createVersion" class="snapshot-form"><label>发布范围<select v-model="versionScope"><option value="batch">单个批次</option><option value="physics">场景合成数据</option><option value="real">场景真实数据</option></select></label><label v-if="versionScope==='batch'">来源批次<select v-model="versionForm.run_id" required><option value="" disabled>选择已审核批次</option><option v-for="r in runs" :key="r.id" :value="r.id">{{r.name}} · 已通过 {{r.approved}}/{{r.count}}</option></select></label><template v-if="versionScope!=='batch'"><label>场景<select v-model="versionScene"><option v-for="scene in datasetScenes" :key="scene.id" :value="scene.id">{{scene.label}}</option></select></label></template><p v-if="versionPreview?.source_run_ids" class="context-note">{{versionPreview.source_run_ids.length}} 个源批次 · {{versionPreview.approved}} 张已审核 · {{versionPreview.count}} 张可发布<template v-if="versionPreview.duplicates"> · 去重 {{versionPreview.duplicates}} 张</template></p><div v-if="versionPreview?.conflicts?.length" class="context-note"><p class="message error" role="alert">{{versionPreview.split_error}}</p><details v-for="(conflict,index) in versionPreview.conflicts" :key="conflict.sha256" open><summary>重复图 {{Number(index)+1}}</summary><div class="conflict-previews"><figure v-for="record in conflict.samples" :key="record.run_id+record.sample_id"><div class="conflict-picture" :style="{aspectRatio:record.width+'/'+record.height}"><img :src="record.image" :alt="record.sample_id"><svg :viewBox="`0 0 ${record.width} ${record.height}`" aria-hidden="true"><rect v-for="(box,k) in record.boxes" :key="k" :x="box[0]" :y="box[1]" :width="box[2]-box[0]" :height="box[3]-box[1]"/></svg></div><figcaption><a :href="reviewSampleLink(record.run_id,record.sample_id)" target="_blank" rel="noopener">{{record.run_name}} · 打开审核</a></figcaption></figure></div></details><button type="button" class="secondary small" @click="versionPreviewRefresh++">重新检查</button></div><p v-else-if="versionPreview?.split_error" class="message error" role="alert">{{versionPreview.split_error}}</p><p v-else-if="versionPreview?.splits" class="context-note">训练 {{versionPreview.splits.train}} / 验证 {{versionPreview.splits.val}} / 测试 {{versionPreview.splits.test}} · 同源组不跨集合</p><p v-else-if="versionPreviewError" class="message error" role="alert">{{versionPreviewError}}</p><p v-else-if="versionScope==='batch'&&!versionForm.run_id" class="context-note">请先选择包含已审核样本的批次。</p><p v-else class="context-note" role="status">正在核对可发布样本…</p><label>版本名称<input v-model="versionForm.name" required pattern="[A-Za-z0-9][A-Za-z0-9_.-]{0,63}"></label><button class="primary" :disabled="busy||!versionPreview?.splits||!canBuild"><GitBranch :size="16"/>{{busy?'正在冻结并打包…':'发布数据版本'}}</button></form><div class="snapshot-foot"><p class="context-note">仅纳入人工审核通过的样本，发布后版本不可覆盖，支持导出标准 COCO / YOLO 数据集。</p><ol class="compact-steps"><li>校验审核状态、结构完整性与重复图像</li><li>按同源组划分训练 / 验证 / 测试集</li><li>生成不可变版本记录并完成本地归档</li><li>开放 COCO / YOLO 数据包下载</li></ol></div></section><section class="version-history"><div class="section-heading"><div><h2>版本记录</h2></div><span class="quiet-label">{{versions.length}} 个版本</span></div><div v-if="!versions.length" class="empty-state"><GitBranch :size="36"/><h3>先审核，再发布</h3><p>完成样本审核后，即可在此冻结并导出数据集版本。</p><button class="text-button" @click="go('samples')">去审核样本 <ArrowRight :size="16"/></button></div><div v-else class="version-grid"><article v-for="v in versions" :key="v.id" class="version-row"><div class="section-heading"><h3>{{v.name}}</h3><span class="badge" :class="v.status">{{v.result.superseded_by?'已替代':sn[v.status]}}</span></div><p v-if="v.status==='published'">{{v.result.count}} 张已审核样本 · COCO / YOLO</p><p v-if="v.result.scene_selection" class="context-note">{{versionSceneName(v.result.scene_selection.scene)}} · {{v.result.scene_selection.route==='real'?'真实':'合成'}} · {{v.result.scene_selection.source_run_ids.length}} 个源批次</p><p class="context-note">{{time(v.created)}}</p><p v-if="v.result.superseded_by" class="context-note">已由 {{v.result.superseded_by.name}} 替代。</p><p v-else-if="v.result.splits" class="context-note">训练 {{v.result.splits.train}} / 验证 {{v.result.splits.val}} / 测试 {{v.result.splits.test}}</p><p v-if="v.result.split_policy==='training_only'" class="context-note">合成训练包 · 验证与测试使用配套真实数据</p><p v-if="v.result.legacy_synthetic_holdout&&!v.result.superseded_by" class="context-note">历史划分含合成验证或测试图，重新发布后可下载。</p><p v-if="v.result.error" class="message error">{{v.result.error}}</p><div class="version-actions"><a v-if="v.status==='published'&&!v.result.superseded_by&&!v.result.legacy_synthetic_holdout" class="secondary small" :href="`/api/versions/${v.id}/download`"><Download :size="15"/>下载数据集</a><button v-if="canBuild&&v.status!=='staging'" type="button" class="secondary small danger" :disabled="busy" @click="askDeleteVersion(v)"><Trash2 :size="14"/>删除版本</button></div></article></div></section></div>
     </template>
 
     <template v-else-if="page==='evaluation'">
@@ -575,6 +621,22 @@ onUnmounted(()=>{window.removeEventListener('hashchange',syncFromHash);clearInte
        <button class="primary" :disabled="busy">{{busy?'创建中…':auth.setup_required?'创建管理员并进入':'注册并进入'}}</button>
       </form>
      </template>
+    </div>
+   </div>
+  </div>
+  <div v-if="deleteDialog" class="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="delete-confirm-title" @click.self="deleteDialog=null">
+   <div class="modal-card">
+    <div class="modal-head">
+     <div>
+      <h2 id="delete-confirm-title">{{deleteDialog.title}}</h2>
+      <p>{{deleteDialog.message}}</p>
+     </div>
+     <button type="button" class="icon-button" aria-label="关闭" @click="deleteDialog=null"><X :size="18"/></button>
+    </div>
+    <p v-if="deleteDialogError" class="message error" role="alert">{{deleteDialogError}}</p>
+    <div class="modal-actions">
+     <button type="button" class="secondary" :disabled="deleteDialogBusy" @click="deleteDialog=null">取消</button>
+     <button type="button" class="primary danger-btn" :disabled="deleteDialogBusy" @click="confirmDeleteDialog">{{deleteDialogBusy?'删除中…':'确认删除'}}</button>
     </div>
    </div>
   </div>

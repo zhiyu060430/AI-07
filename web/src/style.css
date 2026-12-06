@@ -119,6 +119,11 @@ label>span:not(.image-action){color:var(--muted);font-size:13px;font-weight:400}
 .secondary:hover:not(:disabled){background:var(--soft);transform:translateY(-1px)}
 .small{font-size:12px;padding:7px 10px;min-height:32px}
 .secondary.danger{color:#b03311}
+.text-button.danger-link{color:#b03311}
+.text-button.danger-link:hover{color:#8f2409}
+.primary.danger-btn{background:#c93b14;box-shadow:0 4px 14px rgba(176,51,17,.24)}
+.primary.danger-btn:hover:not(:disabled){background:#b03311;box-shadow:0 6px 18px rgba(176,51,17,.34)}
+.version-actions{display:flex;align-items:center;flex-wrap:wrap;gap:8px;margin-top:auto}
 .mobile-menu{display:none}
 
 /* ---------- 页面框架 ---------- */

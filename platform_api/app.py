@@ -36,6 +36,9 @@ from .db import (
     Experiment,
     Event,
     Setting,
+    Link,
+    RealReference,
+    ReferenceBinding,
     claimable_job,
 )
 from .services import (
@@ -462,6 +465,29 @@ def update_editor_scene(
     return {"id": id, "name": row.name, "config": row.config}
 
 
+@app.delete("/api/projects/{project}/scenes/{id}")
+def delete_scene(project: str, id: str, user=Depends(current_user), db=Depends(db_session)):
+    access(db, user, project, True, BUILDERS)
+    row = db.scalar(select(Scene).where(Scene.id == id).with_for_update())
+    if not row or row.project_id != project:
+        raise HTTPException(404, "场景不存在")
+    active_jobs = db.scalars(
+        select(Job).where(Job.project_id == project, Job.status.in_(("queued", "running")))
+    ).all()
+    for job in active_jobs:
+        payload = job.payload or {}
+        if payload.get("scene_id") == id or id in (payload.get("scene_ids") or []):
+            raise HTTPException(409, "该场景尚有排队或运行中的任务，请先在任务中心取消后再删除")
+    binding = db.get(ReferenceBinding, id)
+    if binding and binding.project_id == project:
+        db.delete(binding)
+    name = row.name
+    db.delete(row)
+    audit(db, project, user.username, "删除场景", scene=id, name=name)
+    db.commit()
+    return {"deleted": True, "id": id}
+
+
 @app.post("/api/projects/{project}/scene-assets")
 async def upload_scene_asset(
     project: str, file: UploadFile = File(...), user=Depends(current_user), db=Depends(db_session)
@@ -602,6 +628,40 @@ def inspect(id: str, user=Depends(current_user), db=Depends(db_session)):
     audit(db, run.project_id, user.username, "运行结构质检", count=report["count"])
     db.commit()
     return report
+
+
+@app.delete("/api/runs/{id}")
+def delete_run(id: str, user=Depends(current_user), db=Depends(db_session)):
+    run = scoped(db, Run, id, user, True, BUILDERS)
+    project = run.project_id
+    active_jobs = db.scalars(
+        select(Job).where(Job.project_id == project, Job.status.in_(("queued", "running")))
+    ).all()
+    for job in active_jobs:
+        payload = job.payload or {}
+        if payload.get("run_id") == id or payload.get("source_simulation_id") == id:
+            raise HTTPException(409, "该批次尚有排队或运行中的任务，请先取消后再删除")
+    for version in db.scalars(select(Version).where(Version.project_id == project)):
+        if version.status == "staging":
+            raise HTTPException(409, "当前有正在发布的数据版本，请稍后再试")
+        source_ids = (version.result or {}).get("source_run_ids") or []
+        if version.run_id == id or id in source_ids:
+            raise HTTPException(409, f"该批次已被数据版本「{version.name}」引用，请先删除对应版本后再删批次")
+    for ref in db.scalars(select(RealReference).where(RealReference.project_id == project)):
+        if ref.run_id == id:
+            raise HTTPException(409, f"该批次已被已冻结真实参照「{ref.name}」引用，请先解除参照后再删")
+    link = db.get(Link, run.id)
+    if link:
+        db.delete(link)
+    run_name = run.name
+    target = root_for(run).resolve()
+    artifacts_root = (ROOT / "artifacts").resolve()
+    db.delete(run)
+    audit(db, project, user.username, "删除数据批次", run=id, name=run_name)
+    db.commit()
+    if target.exists() and target.is_dir() and target.is_relative_to(artifacts_root):
+        shutil.rmtree(target, ignore_errors=True)
+    return {"deleted": True, "id": id}
 
 
 @app.get("/api/runs/{id}/label-studio")
@@ -1240,6 +1300,22 @@ def download(id: str, user=Depends(current_user), db=Depends(db_session)):
     return FileResponse(
         ROOT / f"artifacts/platform/archives/{row.id}.zip", filename=f"{row.name}-COCO-YOLO.zip"
     )
+
+
+@app.delete("/api/versions/{id}")
+def delete_version(id: str, user=Depends(current_user), db=Depends(db_session)):
+    row = scoped(db, Version, id, user, True, BUILDERS)
+    if row.status == "staging":
+        raise HTTPException(409, "版本正在发布打包中，请稍后再试")
+    project = row.project_id
+    version_name = row.name
+    archive = ROOT / f"artifacts/platform/archives/{row.id}.zip"
+    db.delete(row)
+    audit(db, project, user.username, "删除数据版本", version=id, name=version_name)
+    db.commit()
+    if archive.exists():
+        archive.unlink(missing_ok=True)
+    return {"deleted": True, "id": id}
 
 
 @app.post("/api/projects/{project}/import-coco")

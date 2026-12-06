@@ -1,8 +1,8 @@
 <script setup lang="ts">
 import {computed,onMounted,onUnmounted,ref,watch} from 'vue'
-import {ArrowRight,Box,Check,ChevronDown,Layers,Plus,RefreshCw,Search,SlidersHorizontal,Sparkles,X} from 'lucide-vue-next'
+import {ArrowRight,Box,Check,ChevronDown,Layers,Plus,RefreshCw,Search,SlidersHorizontal,Sparkles,Trash2,X} from 'lucide-vue-next'
 import {api,statusNames,time} from '../api'
-import {formatDimension,getAllSceneThumbnails,subscribeSceneThumbnails,type SceneThumbnail} from './sceneThumbnails'
+import {formatDimension,getAllSceneThumbnails,removeSceneThumbnail,subscribeSceneThumbnails,type SceneThumbnail} from './sceneThumbnails'
 import roomCover from '../assets/preset-covers/room.jpg'
 import forestCover from '../assets/preset-covers/forest.jpg'
 import industrialCover from '../assets/preset-covers/industrial.jpg'
@@ -10,7 +10,7 @@ import industrialCover from '../assets/preset-covers/industrial.jpg'
 type Reference={id:string;name:string;purpose:string;count:number}
 type SceneTemplate={id:string;name:string;base_scenario:string;description:string;domain_m:number[];cell_size_m:number;cells:number}
 const props=withDefaults(defineProps<{project:string;scenes:any[];runs:any[];samples:any[];canBuild?:boolean}>(),{canBuild:true})
-const emit=defineEmits<{sample:[sample:any];samples:[run:string];sceneCreated:[scene:any]}>()
+const emit=defineEmits<{sample:[sample:any];samples:[run:string];sceneCreated:[scene:any];sceneDeleted:[scene:any]}>()
 const coverAssets=import.meta.glob('../assets/preset-covers/*.jpg',{eager:true,import:'default'}) as Record<string,string>
 const templateCovers:Record<string,string>=Object.fromEntries(
  Object.entries(coverAssets).map(([path,url])=>[path.split('/').pop()!.replace(/\.jpg$/,''),url])
@@ -237,8 +237,28 @@ async function startCalibration(){
  finally{autoBusy.value=false}
 }
 let active=true,timer:number|undefined,unsubThumbs:(()=>void)|undefined
+const deleteTarget=ref<any>(null),deletingScene=ref(false),deleteSceneError=ref('')
+function askDeleteScene(target:any){
+ deleteTarget.value=target;deleteSceneError.value=''
+}
+async function confirmDeleteScene(){
+ if(!deleteTarget.value||deletingScene.value)return
+ const target=deleteTarget.value
+ deletingScene.value=true;deleteSceneError.value=''
+ try{
+  await api(`/projects/${props.project}/scenes/${encodeURIComponent(target.id)}`,'DELETE')
+  removeSceneThumbnail(props.project,target.id)
+  refreshThumbnails()
+  deleteTarget.value=null
+  emit('sceneDeleted',target)
+ }catch(e){deleteSceneError.value=(e as Error).message}
+ finally{deletingScene.value=false}
+}
 function onKeydown(event:KeyboardEvent){
- if(event.key==='Escape'&&showTemplateModal.value){showTemplateModal.value=false}
+ if(event.key==='Escape'){
+  if(deleteTarget.value){deleteTarget.value=null;return}
+  if(showTemplateModal.value){showTemplateModal.value=false}
+ }
 }
 async function refresh(){
  try{
@@ -330,7 +350,10 @@ onUnmounted(()=>{
        </div>
        <div class="scene-card-foot">
         <span class="scene-scenario-label">{{sceneCardInfo(row).scenario}}</span>
-        <a class="scene-quick-edit" :href="editorUrl(null,{reference_mode:'independent'},row.id)" @click.stop>进入编辑 <ArrowRight :size="12"/></a>
+        <div class="scene-card-actions">
+         <a class="scene-quick-edit" :href="editorUrl(null,{reference_mode:'independent'},row.id)" @click.stop>编辑 <ArrowRight :size="12"/></a>
+         <button v-if="canBuild" type="button" class="scene-card-del" aria-label="删除场景" title="删除场景" @click.stop="askDeleteScene(row)"><Trash2 :size="13"/></button>
+        </div>
        </div>
       </div>
      </article>
@@ -346,6 +369,7 @@ onUnmounted(()=>{
       <div class="actions">
        <a class="primary editor-launch" :href="editorUrl(null,{reference_mode:'independent'})"><Box :size="15"/>进入 3D 场景编辑器 <ArrowRight :size="15"/></a>
        <a class="secondary" :href="editorUrl('render',{reference_mode:'independent'})"><SlidersHorizontal :size="14"/>配置仿真参数</a>
+       <button v-if="canBuild" type="button" class="secondary danger" @click="askDeleteScene(scene)"><Trash2 :size="14"/>删除场景</button>
       </div>
       <p v-if="!hasLocalSnapshot&&!source" class="context-note thumb-hint">进入 3D 编辑器保存或返回后，将自动在浏览器本地缓存该场景的真实 3D 缩略图。</p>
       <section v-if="simulationParameters.length" class="simulation-parameters" aria-labelledby="simulation-parameters-heading">
@@ -494,6 +518,23 @@ onUnmounted(()=>{
     </div>
    </div>
   </div>
+
+  <div v-if="deleteTarget" class="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="delete-scene-title" @click.self="deleteTarget=null">
+   <div class="modal-card">
+    <div class="modal-head">
+     <div>
+      <h2 id="delete-scene-title">删除场景</h2>
+      <p>确定删除场景「{{deleteTarget.name}}」吗？该操作不可恢复，已有运行中任务的场景需先取消任务。</p>
+     </div>
+     <button type="button" class="icon-button" aria-label="关闭" @click="deleteTarget=null"><X :size="18"/></button>
+    </div>
+    <p v-if="deleteSceneError" class="message error" role="alert">{{deleteSceneError}}</p>
+    <div class="modal-actions">
+     <button type="button" class="secondary" :disabled="deletingScene" @click="deleteTarget=null">取消</button>
+     <button type="button" class="primary danger-btn" :disabled="deletingScene" @click="confirmDeleteScene">{{deletingScene?'删除中…':'确认删除'}}</button>
+    </div>
+   </div>
+  </div>
  </div>
 </template>
 
@@ -544,8 +585,13 @@ onUnmounted(()=>{
 .scene-rev{font-size:11.5px;color:var(--muted);font-variant-numeric:tabular-nums;flex-shrink:0}
 .scene-card-foot{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-top:auto;font-size:12px}
 .scene-scenario-label{color:var(--muted)}
+.scene-card-actions{display:inline-flex;align-items:center;gap:6px}
 .scene-quick-edit{display:inline-flex;align-items:center;gap:3px;color:var(--orange);font-weight:600;font-size:12px;padding:2px 4px;border-radius:4px;transition:background var(--t-fast) var(--ease)}
 .scene-quick-edit:hover{background:var(--soft)}
+.scene-card-del{display:inline-flex;align-items:center;justify-content:center;width:24px;height:24px;border-radius:5px;background:transparent;color:var(--muted);transition:background var(--t-fast) var(--ease),color var(--t-fast) var(--ease)}
+.scene-card-del:hover{background:#fbe3dc;color:#b03311}
+.danger-btn{background:#c93b14;box-shadow:0 4px 14px rgba(176,51,17,.24)}
+.danger-btn:hover:not(:disabled){background:#b03311;box-shadow:0 6px 18px rgba(176,51,17,.34)}
 
 .selected-scene-panel{display:grid;gap:16px;padding:16px 18px;border-radius:12px;background:var(--bg);border:1px solid var(--line);min-width:0}
 .selected-scene-panel.with-preview{grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:clamp(16px,2.8vw,32px);align-items:start}
