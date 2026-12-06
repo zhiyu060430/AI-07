@@ -12,6 +12,7 @@ COPY platform_api /app/platform_api
 COPY fire_modeling /app/fire_modeling
 COPY integrations/firephantom/firephantom /app/integrations/firephantom/firephantom
 COPY configs /app/configs
+COPY assets/scene-assets /app/assets/scene-assets
 COPY docs /app/docs
 COPY SRS.md /app/SRS.md
 COPY scripts/portable-backup.py /app/scripts/portable-backup.py

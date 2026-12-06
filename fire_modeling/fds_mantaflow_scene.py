@@ -496,6 +496,8 @@ def main(job_path: str):
 
     if editor and resolved is not None:
         for box in spec.obstacles:
+            if box.role == "ignition":
+                continue
             a = box.xb
             solids.append((box.name, [a[0], a[2], a[4]], [a[1], a[3], a[5]]))
             mat = tank_mat if str(box.name).startswith("tank") else wall_mat

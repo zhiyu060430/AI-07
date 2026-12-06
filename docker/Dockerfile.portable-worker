@@ -23,6 +23,7 @@ RUN --mount=type=cache,target=/root/.cache/pip pip install -r requirements-platf
 COPY --from=api /app/platform_api /app/platform_api
 COPY --from=api /app/fire_modeling /app/fire_modeling
 COPY --from=api /app/integrations /app/integrations
+COPY --from=api /app/assets /app/assets
 COPY configs /app/configs
 COPY tools/create-scene-models.py /app/tools/create-scene-models.py
 ENTRYPOINT []
