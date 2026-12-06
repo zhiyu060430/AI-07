@@ -29,6 +29,8 @@ class RenderResult:
     image: Image.Image
     mask: Image.Image
     source: str
+    smoke_mask: Image.Image | None = None
+    render_metadata: dict | None = None
 
 
 class Renderer(Protocol):
@@ -55,9 +57,9 @@ class BlenderRenderer:
         self.executable = executable
 
     def render(self, request: RenderRequest) -> RenderResult:
-        from .blender_adapter import render
+        from .blender_adapter import render_with_extras
 
-        image, mask = render(
+        image, mask, smoke_mask, meta = render_with_extras(
             request.config,
             request.directory,
             self.executable,
@@ -71,9 +73,12 @@ class BlenderRenderer:
             profile=request.profile,
             controls=request.controls,
         )
-        return RenderResult(
-            image, mask, "fds_openvdb_volume" if request.volume else "mantaflow_visual_simulation"
-        )
+        if request.volume:
+            backend = (request.profile or {}).get("visual_backend", "fds_mantaflow")
+            source = "fds_openvdb_volume" if backend == "fds_openvdb" else "fds_guided_mantaflow"
+        else:
+            source = "mantaflow_visual_simulation"
+        return RenderResult(image, mask, source, smoke_mask=smoke_mask, render_metadata=meta)
 
 
 def create_renderer(name: str, blender_exe="blender") -> Renderer:

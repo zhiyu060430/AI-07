@@ -137,9 +137,9 @@ def main(job_path):
     cache = out / "volume-fixed.vdb" if fixed_transfer else Path(job["volume"]).with_suffix(".vdb")
     cache_record = cache.with_suffix(".vdb.json")
     cache_version = (
-        "fixed-v1:" + hashlib.sha256(json.dumps(profile, sort_keys=True).encode()).hexdigest()
+        "fixed-v2:" + hashlib.sha256(json.dumps(profile, sort_keys=True).encode()).hexdigest()
         if fixed_transfer
-        else "display-medium-v2"
+        else "display-medium-v3"
     )
     digest = hashlib.sha256(Path(job["volume"]).read_bytes()).hexdigest()
     reuse = False
@@ -156,6 +156,7 @@ def main(job_path):
             ("density", display_density),
             ("temperature", np.maximum(temperature + 273.15, 0)),
             ("hrrpuv", np.maximum(hrr, 0)),
+            ("soot", soot_norm.astype(np.float32)),
         ]:
             grid = vdb.FloatGrid()
             grid.name = name
@@ -665,6 +666,13 @@ def main(job_path):
     shader.inputs["Emission Color"].default_value = (1, 1, 1, 1)
     scene.view_settings.view_transform = "Standard"
     scene.render.filepath = str(out / "mask.png")
+    bpy.ops.render.render(write_still=True)
+    # Smoke candidate silhouette from FDS soot density grid (non-flame volume scatter).
+    for link in list(shader.inputs["Emission Strength"].links):
+        links.remove(link)
+    soot_mask_gain = multiply(attribute("soot"), 3.5)
+    links.new(soot_mask_gain, shader.inputs["Emission Strength"])
+    scene.render.filepath = str(out / "smoke_mask.png")
     bpy.ops.render.render(write_still=True)
     report = {
         "blender_version": bpy.app.version_string,

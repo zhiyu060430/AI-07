@@ -52,8 +52,10 @@ def scene_coverage(plan, samples, quality):
     default_source = next(iter(sources)) if len(sources) == 1 else None
     guide = plan.get("guided_preview") or plan.get("guided_from") or {}
     groups = defaultdict(list)
+    from .volume import FDS_RENDER_ROUTES
+
     for sample in samples:
-        if sample.get("parent_id") is not None or sample.get("source") != "fds_openvdb_volume":
+        if sample.get("parent_id") is not None or sample.get("source") not in FDS_RENDER_ROUTES:
             continue
         source_id = (
             sample.get("source_simulation_id")

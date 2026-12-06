@@ -591,7 +591,9 @@ def framing_trial(project: str, data: dict, user=Depends(current_user), db=Depen
     id = data.get("sample_id")
     sample = next((s for s in manifest["samples"] if s["sample_id"] == id), None)
     item = next((s for s in original["items"] if s["sample_id"] == id), None)
-    if not sample or not item or sample.get("source") != "fds_openvdb_volume":
+    from fire_modeling.volume import FDS_RENDER_ROUTES
+
+    if not sample or not item or sample.get("source") not in FDS_RENDER_ROUTES:
         raise ValueError("请选择基础渲染帧")
     if sha256(resolve_artifact(render, sample["image"])) != sample["sha256"]:
         raise ValueError("合成图像已改变")

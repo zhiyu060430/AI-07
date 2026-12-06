@@ -341,6 +341,52 @@ def generate(project: str, data: dict, user=Depends(web.current_user), db=Depend
     )
 
 
+@router.post("/perturb-fds")
+def perturb_fds(project: str, data: dict, user=Depends(web.current_user), db=Depends(web.db_session)):
+    """Batch-enqueue Latin-Hypercube parameter-perturbed FDS simulation jobs."""
+    import hashlib
+    from fire_modeling.fds_perturbation import generate_perturbed_configs
+    from fire_modeling.fds_weather import condition
+
+    web.access(db, user, project, True, web.BUILDERS)
+    scene = web.scoped(db, Scene, str(data.get("scene_id", "")), user)
+    if scene.project_id != project or not scene.config.get("editor_scene"):
+        raise ValueError("先保存编辑场景")
+    if scene.config["editor_scene"]["revision"] != data.get("scene_revision"):
+        raise HTTPException(409, "场景版本变化，请重新载入")
+    key = str(data.get("idempotency_key", ""))
+    if not 8 <= len(key) <= 100:
+        raise ValueError("请求需包含8至100位幂等键")
+    spec = dict(data.get("perturbation") or {})
+    count = int(spec.get("count", 4))
+    if not 1 <= count <= 8:
+        raise ValueError("平台单批 FDS 参数扰动最多 8 个工况")
+    base = bind_config(scene.config, scene.config["editor_scene"])
+    from .scene_editor import assert_assets
+
+    assert_assets(web.ROOT, project, scene.config["editor_scene"])
+    cases = generate_perturbed_configs(base, {**spec, "count": count})
+    jobs = []
+    for item in cases:
+        actual = item["config"]
+        web.simulation_config({"config": actual.to_dict()})
+        childkey = hashlib.sha256((key + ":fds-perturb:" + str(item["index"])).encode()).hexdigest()
+        payload = {
+            "scene_id": scene.id,
+            "scene_revision": scene.config["editor_scene"]["revision"],
+            "config": actual.to_dict(),
+            "perturbation": item["perturbations"],
+            "physical_conditions": condition(actual),
+            "name": f"{scene.name} · 扰动{item['index'] + 1} · {actual.physical_weather} · FDS",
+            "route": "physics",
+            "enhance": False,
+            "idempotency_key": childkey,
+            "batch_key": hashlib.sha256(key.encode()).hexdigest(),
+        }
+        jobs.append(web.enqueue(db, project, user, payload, "video"))
+    return {**jobs[0], "batch_jobs": [j["id"] for j in jobs], "count": len(jobs)}
+
+
 def owned(db, user, project, id):
     j = web.scoped(db, Job, id, user)
     if j.project_id != project:

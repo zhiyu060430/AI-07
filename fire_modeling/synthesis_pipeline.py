@@ -89,7 +89,7 @@ def verify_source(jobs, source):
 def render_plan(root, plan, renderer=None):
     out = root / "render"
     out.mkdir(exist_ok=True)
-    for name in ("images", "masks", "controls"):
+    for name in ("images", "masks", "masks_smoke", "controls"):
         (out / name).mkdir(exist_ok=True)
     manifest = {
         "schema_version": 1,
@@ -142,10 +142,15 @@ def render_plan(root, plan, renderer=None):
         if profile.get("transfer_mode") == "fixed"
         else {**BASELINE, **framing}
     )
-    implementation = sha256(Path(__file__).with_name("fds_volume_scene.py"))
+    impl_hashes = {
+        "fds_openvdb": sha256(Path(__file__).with_name("fds_volume_scene.py")),
+        "fds_mantaflow": sha256(Path(__file__).with_name("fds_mantaflow_scene.py")),
+    }
     try:
         for index, item in enumerate(plan["items"]):
             profile = item.get("render_profile", default_profile)
+            backend = profile.get("visual_backend", "fds_mantaflow")
+            implementation = impl_hashes.get(backend, impl_hashes["fds_mantaflow"])
             s = sources[item["source_id"]]
             # Camera selection is a render concern; it does not change the source physics snapshot.
             config, viewpoint = synthesis_camera(
@@ -207,23 +212,33 @@ def render_plan(root, plan, renderer=None):
                 shutil.copy2(work / name, out / paths[key])
             with Image.open(out / paths["mask"]) as mask:
                 boxes = boxes_from_mask(np.asarray(mask.convert("L")) > 32)
+            smoke_extra = {}
+            if (work / "smoke_mask.png").is_file():
+                smoke_rel = f"masks_smoke/{sid}.png"
+                shutil.copy2(work / "smoke_mask.png", out / smoke_rel)
+                with Image.open(out / smoke_rel) as sm:
+                    smoke_boxes = boxes_from_mask(np.asarray(sm.convert("L")) > 32)
+                smoke_extra = {"smoke_mask": smoke_rel, "smoke_boxes": smoke_boxes}
             rendered = read_json(work / "render.json")
+            fds_physics = rendered.get("fds_physics") or field.get("fds_physics")
             group = (s["id"], item["weather"], item["viewpoint"])
             combo = groups.setdefault(group, len(groups))
             sample = {
                 "sample_id": sid,
                 **paths,
+                **smoke_extra,
                 "sha256": sha256(out / paths["image"]),
                 "control_hashes": {k: sha256(out / paths[k]) for k in ("mask", "depth", "depth_m")},
                 "width": config.width,
                 "height": config.height,
                 "boxes": boxes,
-                "source": "fds_openvdb_volume",
+                "source": rendered.get("route", "fds_guided_mantaflow"),
                 "group_id": s["id"],
                 "parent_id": None,
                 "seed": config.seed,
                 "expected_fire": True,
                 "physical_volume": {**field, "backend": "FDS", "optical_transfer": "uncalibrated"},
+                **({"fds_physics": fds_physics} if fds_physics else {}),
                 "source_simulation_id": s["id"],
                 "scene_editor": {
                     "revision": s["scene_revision"],

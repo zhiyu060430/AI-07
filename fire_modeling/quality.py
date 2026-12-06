@@ -6,6 +6,7 @@ from PIL import Image
 
 from .annotations import candidate_touches_edge, validate_boxes
 from .io import resolve_artifact, sha256
+from .volume import FDS_RENDER_ROUTES
 
 
 def inspect_sample(root: Path, sample: dict, expected_hash: bool = True) -> dict:
@@ -17,7 +18,7 @@ def inspect_sample(root: Path, sample: dict, expected_hash: bool = True) -> dict
             if im.size != (sample["width"], sample["height"]):
                 errors.append("size_mismatch")
             if (
-                sample.get("source") == "fds_openvdb_volume"
+                sample.get("source") in FDS_RENDER_ROUTES
                 and max(high for _, high in im.convert("RGB").getextrema()) <= 1
             ):
                 errors.append("blank_render")
@@ -46,7 +47,7 @@ def inspect_sample(root: Path, sample: dict, expected_hash: bool = True) -> dict
     )
     if (
         not errors
-        and sample.get("source") == "fds_openvdb_volume"
+        and sample.get("source") in FDS_RENDER_ROUTES
         and candidate_touches_edge(sample["boxes"], sample["width"], sample["height"])
     ):
         warnings.append("candidate_touches_image_edge")

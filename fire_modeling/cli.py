@@ -158,6 +158,15 @@ def parser():
     q.add_argument("--output", type=Path, required=True)
     q = sub.add_parser("detector-pair")
     q.add_argument("--root", type=Path, required=True)
+    q = sub.add_parser(
+        "perturb-fds",
+        help="Generate Latin-Hypercube perturbed FDS input batch (and optionally solve)",
+    )
+    q.add_argument("--config", type=Path, required=True)
+    q.add_argument("--spec", type=Path)
+    q.add_argument("--output", type=Path, required=True)
+    q.add_argument("--run-fds", action="store_true")
+    q.add_argument("--fds-exe", default=os.getenv("FDS_EXE", "fds"))
     q = sub.add_parser("detector-inference")
     q.add_argument("--root", type=Path, required=True)
     q = sub.add_parser("test", help="Run the local test suite")
@@ -279,6 +288,18 @@ def main(argv=None):
             from .dataset import merge_runs
 
             result = merge_runs(args.runs, args.output)
+        elif args.command == "perturb-fds":
+            from .fds_perturbation import prepare_perturbed_fds_batch
+
+            base_cfg = SceneConfig.from_dict(read_json(args.config))
+            spec = read_json(args.spec) if args.spec else {}
+            result = prepare_perturbed_fds_batch(
+                base_cfg,
+                spec,
+                args.output,
+                run_fds_solver=args.run_fds,
+                fds_exe=args.fds_exe,
+            )
         else:
             from . import evaluation as ev
 

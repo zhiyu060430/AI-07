@@ -156,6 +156,14 @@ def publish(
         destination.parent.mkdir(parents=True, exist_ok=True)
         shutil.copy2(resolve_artifact(root, sample["image"]), destination)
         sample["image"] = relative
+        if sample.get("smoke_mask"):
+            smoke_src = resolve_artifact(root, sample["smoke_mask"])
+            if smoke_src.is_file():
+                smoke_rel = f"masks_smoke/{sample['sample_id']}.png"
+                smoke_dst = target / smoke_rel
+                smoke_dst.parent.mkdir(parents=True, exist_ok=True)
+                shutil.copy2(smoke_src, smoke_dst)
+                sample["smoke_mask"] = smoke_rel
         sample["split"] = assignments[sample["sample_id"]]
     report = {
         "schema_version": 1,
@@ -195,6 +203,7 @@ def export_version(root: Path, output: Path) -> dict:
         raise ValueError("合成样本只能进入训练集，请从已审核样本重新发布此历史版本")
     target = new_directory(output)
     coco = {"images": [], "annotations": [], "categories": [{"id": 1, "name": "fire"}]}
+    physics_labels = []
     aid = 1
     for i, sample in enumerate(version["samples"], 1):
         if not re.fullmatch(r"[A-Za-z0-9_-]+", sample["sample_id"]) or sample["split"] not in {
@@ -211,6 +220,26 @@ def export_version(root: Path, output: Path) -> dict:
         destination = target / image_relative
         destination.parent.mkdir(parents=True, exist_ok=True)
         shutil.copy2(path, destination)
+        smoke_relative = None
+        if sample.get("smoke_mask"):
+            smoke_src = resolve_artifact(root, sample["smoke_mask"])
+            if smoke_src.is_file():
+                smoke_relative = f"masks_smoke/{split}/{sample['sample_id']}.png"
+                smoke_dst = target / smoke_relative
+                smoke_dst.parent.mkdir(parents=True, exist_ok=True)
+                shutil.copy2(smoke_src, smoke_dst)
+        if sample.get("fds_physics") or smoke_relative or sample.get("smoke_boxes") is not None:
+            physics_labels.append(
+                {
+                    "sample_id": sample["sample_id"],
+                    "image": image_relative,
+                    "split": split,
+                    "source": sample["source"],
+                    "fds_physics": sample.get("fds_physics"),
+                    "smoke_mask": smoke_relative,
+                    "smoke_boxes": sample.get("smoke_boxes", []),
+                }
+            )
         labels = target / f"labels/{split}/{sample['sample_id']}.txt"
         labels.parent.mkdir(parents=True, exist_ok=True)
         labels.write_text(
@@ -240,6 +269,15 @@ def export_version(root: Path, output: Path) -> dict:
             )
             aid += 1
     write_json(target / "coco.json", coco)
+    if physics_labels:
+        write_json(
+            target / "physics_labels.json",
+            {
+                "schema": "ai07.physics-labels.v1",
+                "count": len(physics_labels),
+                "samples": physics_labels,
+            },
+        )
     training_only = version.get("split_policy") == "training_only"
     for split in ("train",) if training_only else ("train", "val", "test"):
         ids = {i["id"] for i in coco["images"] if i["split"] == split}

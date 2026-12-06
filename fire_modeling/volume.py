@@ -39,10 +39,16 @@ def validate_arrays(arrays, coordinates):
     return shape
 
 
-def export_volume(directory: Path, frame_count=None):
-    import fdsreader
+FDS_RENDER_ROUTES = {"fds_guided_mantaflow", "fds_openvdb_volume"}
 
-    if read_json(directory / "execution.json").get("status") != "success":
+
+def export_volume(directory: Path, frame_count=None, config: dict | None = None):
+    import fdsreader
+    from .fds_features import extract_case_features
+    from .physics import read_hrr
+
+    execution = read_json(directory / "execution.json")
+    if execution.get("status") != "success":
         raise ValueError("FDS未成功，不可导出体积")
     fdsreader.settings.ENABLE_CACHING = False
     sim = fdsreader.Simulation(str(directory))
@@ -69,6 +75,7 @@ def export_volume(directory: Path, frame_count=None):
     out = directory / "volume"
     out.mkdir(exist_ok=True)
     frames = []
+    feature_inputs = []
     indices = np.unique(
         np.linspace(0, len(times) - 1, min(frame_count or 41, len(times))).astype(int)
     )
@@ -92,6 +99,14 @@ def export_volume(directory: Path, frame_count=None):
             if weight > 1e-9
             else None
         )
+        feature_inputs.append(
+            {
+                "time_s": float(times[i]),
+                "file": path.name,
+                "arrays": arrays,
+                "coordinates": coordinates,
+            }
+        )
         frames.append(
             {
                 "time_s": float(times[i]),
@@ -101,6 +116,30 @@ def export_volume(directory: Path, frame_count=None):
                 "combustion_centroid_m": centroid,
             }
         )
+    hrr_times = hrr_values = None
+    input_name = execution.get("input")
+    if input_name:
+        hrr_csv = directory / f"{Path(input_name).stem}_hrr.csv"
+        if hrr_csv.is_file():
+            hrr_times, hrr_values = read_hrr(hrr_csv)
+    cfg = config
+    if cfg is None and (directory.parent / "config.json").is_file():
+        cfg = read_json(directory.parent / "config.json")
+    features_report = extract_case_features(
+        feature_inputs, hrr_times=hrr_times, hrr_values=hrr_values, config=cfg
+    )
+    features_path = out / "fds_features.json"
+    write_json(features_path, features_report)
+    for frame_entry, feat in zip(frames, features_report["frames"], strict=True):
+        frame_entry["fds_physics"] = {
+            "time_s": feat["time_s"],
+            "hrr_kw": feat["hrr_kw"],
+            "peak_temp_c": feat["peak_temp_c"],
+            "smoke_layer_height_m": feat["smoke_layer_height_m"],
+            "fire_stage": feat["fire_stage"],
+            "hazard_level": feat["hazard_level"],
+            "active_fire_count": feat["active_fire_count"],
+        }
     report = {
         "schema": SCHEMA,
         "status": "success",
@@ -108,10 +147,49 @@ def export_volume(directory: Path, frame_count=None):
         "shape": list(shape),
         "quantities": QUANTITIES,
         "frames": frames,
+        "features_file": features_path.name,
+        "features_sha256": sha256(features_path),
         "limitation": "真实FDS三维场；光学传递函数未物理标定，网格插值不会增加求解精度。",
     }
     write_json(out / "volume.json", report)
     return report
+
+
+def load_frame_features(volume_path: Path, config: dict | None = None) -> tuple[dict, dict | None]:
+    """Load extracted FDS frame features; compute on-the-fly for legacy NPZ cases."""
+    from .fds_features import extract_frame_features
+
+    volume_dir = volume_path.parent
+    features_path = volume_dir / "fds_features.json"
+    if features_path.is_file():
+        case_features = read_json(features_path)
+        for frame in case_features.get("frames", []):
+            if frame.get("file") == volume_path.name:
+                return frame, case_features
+    with np.load(volume_path, allow_pickle=False) as data:
+        arrays = {
+            "temperature_c": np.array(data["temperature_c"], dtype=np.float32),
+            "soot_kg_m3": np.array(data["soot_kg_m3"], dtype=np.float32),
+            "hrrpuv_kw_m3": np.array(data["hrrpuv_kw_m3"], dtype=np.float32),
+        }
+        coords = {k: np.array(data[k + "_m"], dtype=np.float64) for k in ("x", "y", "z")}
+    cfg = config or {}
+    time_s = 0.0
+    if (volume_dir / "volume.json").is_file():
+        for entry in read_json(volume_dir / "volume.json").get("frames", []):
+            if entry.get("file") == volume_path.name:
+                time_s = float(entry.get("time_s", 0.0))
+                break
+    frame = extract_frame_features(
+        arrays,
+        coords,
+        time_s,
+        peak_hrr_kw=float(cfg.get("peak_hrr_kw", 100.0)),
+        ambient_temp_c=float(cfg.get("ambient_temperature_c", 20.0)),
+        scene_type=str(cfg.get("scene_type", "indoor")),
+    )
+    frame["file"] = volume_path.name
+    return frame, None
 
 
 def select_frame(directory: Path, time_s: float):
@@ -158,5 +236,8 @@ def validate_volume_run(root: Path, config: dict):
             index = manifest["samples"].index(sample)
             # The enhanced manifest retains all original rows before its children.
             info = read_json(root.parent / "render/blender" / f"{index:05d}" / "render.json")
-            if info.get("route") != "fds_openvdb_volume" or info.get("physical_backend") != "FDS":
+            if (
+                info.get("route") not in FDS_RENDER_ROUTES
+                or info.get("physical_backend") != "FDS"
+            ):
                 raise ValueError("禁止将参数化回退标记为三维场渲染成功")

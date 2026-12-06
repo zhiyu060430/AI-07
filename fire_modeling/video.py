@@ -7,7 +7,7 @@ import json
 import hashlib
 from .adapters import RenderRequest, create_renderer
 from .io import read_json, write_json, sha256, resolve_artifact
-from .volume import select_frame
+from .volume import FDS_RENDER_ROUTES, select_frame
 from .config import SceneConfig
 from .synthesis_contracts import RenderProfile
 
@@ -90,11 +90,12 @@ def render_video(config, root, blender="blender", renderer=None):
                 reusable = (
                     SceneConfig.from_dict(old["config"]) == config
                     and old.get("viewpoint") == view
-                    and record.get("route") == "fds_openvdb_volume"
+                    and record.get("route") in FDS_RENDER_ROUTES
                     and record.get("volume_file") == path.name
                     and record.get("optical_transfer") == profile
                 )
             progress("固定机位渲染", view)
+            frame_source = "fds_guided_mantaflow"
             if not reusable:
                 result = engine.render(
                     RenderRequest(
@@ -110,12 +111,17 @@ def render_video(config, root, blender="blender", renderer=None):
                         profile,
                     )
                 )
-                if result.source != "fds_openvdb_volume":
+                if result.source not in FDS_RENDER_ROUTES:
                     raise ValueError("视频禁止非FDS渲染回退")
+                frame_source = result.source
                 image.parent.mkdir(parents=True, exist_ok=True)
                 result.image.save(image)
                 result.mask.save(work / "mask.png")
+                if result.smoke_mask is not None:
+                    result.smoke_mask.save(work / "smoke_mask.png")
             else:
+                if (work / "render.json").is_file():
+                    frame_source = read_json(work / "render.json").get("route", frame_source)
                 print(f"video {view}: 复用完成帧 {i + 1}", flush=True)
             write_json(
                 checkpoint,
@@ -132,6 +138,7 @@ def render_video(config, root, blender="blender", renderer=None):
                     "file": str(image.relative_to(out)),
                     "sha256": sha256(image),
                     "volume_sha256": actual["sha256"],
+                    "source": frame_source,
                 }
             )
             print(f"video {view}: {i + 1}/{len(frames)}", flush=True)
@@ -203,22 +210,30 @@ def render_video(config, root, blender="blender", renderer=None):
             mask_file = str(Path(entry["file"]).parent / "mask.png")
             with Image.open(out / mask_file) as mask:
                 boxes = boxes_from_mask(np.asarray(mask.convert("L")) > 32)
+            smoke_file = str(Path(entry["file"]).parent / "smoke_mask.png")
+            smoke_extra = {}
+            if (out / smoke_file).is_file():
+                with Image.open(out / smoke_file) as sm:
+                    smoke_boxes = boxes_from_mask(np.asarray(sm.convert("L")) > 32)
+                smoke_extra = {"smoke_mask": smoke_file, "smoke_boxes": smoke_boxes}
             field = next(e for e in frames if e["sha256"] == entry["volume_sha256"])
             samples.append(
                 {
                     "sample_id": f"{config.scene_id}_v{vi}_f{f:03d}",
                     "image": entry["file"],
                     "mask": mask_file,
+                    **smoke_extra,
                     "sha256": entry["sha256"],
                     "width": config.width,
                     "height": config.height,
                     "boxes": boxes,
-                    "source": "fds_openvdb_volume",
+                    "source": entry.get("source", "fds_guided_mantaflow"),
                     "seed": config.seed,
                     "group_id": root.name,
                     "parent_id": None,
                     "expected_fire": field.get("max_hrrpuv_kw_m3", 0) > 1,
                     "physical_volume": {**field, "backend": "FDS"},
+                    **({"fds_physics": field["fds_physics"]} if "fds_physics" in field else {}),
                     "scene_editor": {
                         "revision": (config.editor_scene or {}).get("revision"),
                         "viewpoint": item["viewpoint"],

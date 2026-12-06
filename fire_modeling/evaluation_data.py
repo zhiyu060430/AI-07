@@ -102,6 +102,7 @@ def load_version(root):
 
 
 RENDERED_SYNTHETIC_SOURCES = {
+    "fds_guided_mantaflow",
     "fds_openvdb_volume",
     "blender",
     "diffusion",

@@ -28,6 +28,8 @@ class RenderProfile:
     camera_shift_x: float = 0
     ground_surface: str | None = None
     flame_detail: float = 0
+    visual_backend: str = "fds_mantaflow"
+    mantaflow_resolution: int = 96
 
     def to_dict(self):
         data = asdict(self)
@@ -45,6 +47,10 @@ class RenderProfile:
             del data["ground_surface"]
         if self.flame_detail == 0:
             del data["flame_detail"]
+        if self.visual_backend == "fds_mantaflow":
+            del data["visual_backend"]
+        if self.mantaflow_resolution == 96:
+            del data["mantaflow_resolution"]
         return data
 
     @classmethod
@@ -81,6 +87,10 @@ class RenderProfile:
             raise ValueError("未知火焰颜色映射")
         if p.transfer_mode not in ("frame_peak", "fixed"):
             raise ValueError("未知体积光学映射")
+        if p.visual_backend not in ("fds_mantaflow", "fds_openvdb"):
+            raise ValueError("未知视觉渲染后端")
+        if type(p.mantaflow_resolution) is not int or not 48 <= p.mantaflow_resolution <= 160:
+            raise ValueError("Mantaflow 分辨率需在 48 至 160 之间")
         return p
 
 
