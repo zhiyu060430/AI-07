@@ -5,23 +5,89 @@ import {originalApi} from './original-api.js'
 import {PhysicalPlayback} from './PhysicalPlayback.jsx'
 import {SynthesisPanel} from './SynthesisPanel.jsx'
 
-export function useOriginalPanels({api,prefix,project,scene,draft,dirty,save,notify,fail,setTab,revision}){
- const [generation,setGeneration]=useState({...INITIAL_GENERATION,viewpoints:['侧视'],frame_count:24}),[jobs,setJobs]=useState([]),[open,setOpen]=useState(null),[submitting,setSubmitting]=useState(false),[engine,setEngine]=useState('fds'),[duration,setDuration]=useState(20)
+export function useOriginalPanels({api,prefix,project,scene,draft,dirty,save,notify,fail,setTab}){
+ // 默认使用高拟真 Blender Mantaflow 引擎，同时保留 FDS 物理场作为可选路线
+ const [generation,setGeneration]=useState({...INITIAL_GENERATION,viewpoints:['侧视'],frame_count:24})
+ const [jobs,setJobs]=useState([]),[open,setOpen]=useState(null),[submitting,setSubmitting]=useState(false)
+ const [engine,setEngine]=useState('blender'),[duration,setDuration]=useState(12)
  const [loadError,setLoadError]=useState(''),[submitError,setSubmitError]=useState(''),[mesh,setMesh]=useState('auto')
  const domain=draft?.domain||scene?.config?.editor_scene?.domain||(draft?.scenario==='林区火灾'?[40,40,20]:[8,6,3])
  const countCells=dx=>domain.reduce((n,d)=>n*Math.round(d/dx),1)
  const [recommendation,setRecommendation]=useState(null),[meshError,setMeshError]=useState('')
- useEffect(()=>{let active=true;setRecommendation(null);setMeshError('');if(!scene||!draft||engine!=='fds')return;const timer=setTimeout(()=>{api(prefix+'/scene-editor/grid-recommendation','POST',{scene_id:scene.id,editor_scene:draft,temperature:generation.temperature}).then(v=>{if(active)setRecommendation(v)}).catch(e=>{if(active)setMeshError(e.message)})},350);return()=>{active=false;clearTimeout(timer)}},[scene?.id,JSON.stringify(draft),generation.temperature,engine])
+
+ useEffect(()=>{
+  let active=true;setRecommendation(null);setMeshError('')
+  if(!scene||!draft||engine!=='fds')return
+  const timer=setTimeout(()=>{
+   api(prefix+'/scene-editor/grid-recommendation','POST',{scene_id:scene.id,editor_scene:draft,temperature:generation.temperature})
+    .then(v=>{if(active)setRecommendation(v)})
+    .catch(e=>{if(active)setMeshError(e.message)})
+  },350)
+  return()=>{active=false;clearTimeout(timer)}
+ },[scene?.id,JSON.stringify(draft),generation.temperature,engine])
+
  const recommended=recommendation?.recommended?.cell_size_m
  const cellSize=mesh==='auto'?recommended:Number(mesh),cells=cellSize?countCells(cellSize):null
  const refresh=async()=>{try{const value=await originalApi('/api/v1/jobs?scene='+encodeURIComponent(scene?.id||''));setJobs(value.jobs);setOpen(id=>id||value.jobs[0]?.job_id);setLoadError('')}catch(e){setLoadError(e.message)}}
  useEffect(()=>{if(!scene)return;setOpen(new URLSearchParams(location.search).get('job'));refresh();const timer=setInterval(refresh,3000);return()=>clearInterval(timer)},[scene?.id])
- const submit=async()=>{if(submitting)return;setSubmitting(true);setSubmitError('');fail('');try{if(engine==='fds'&&mesh==='auto'&&!recommendation)throw new Error(meshError||'正在计算网格推荐，请稍候');const row=dirty||!scene.config.editor_scene?await save():scene;if(!row)return;const job=await api(prefix+'/scene-editor/generate','POST',{scene_id:scene.id,scene_revision:row.config.editor_scene.revision,generation:{...generation,engine,...(engine==='fds'?{duration_s:duration,cell_size_m:cellSize,mesh_policy:mesh==='auto'?'auto':'manual'}:{})},idempotency_key:crypto.randomUUID()});await refresh();setOpen(job.id);setTab('jobs');notify((job.batch_jobs?.length>1?'已创建'+job.batch_jobs.length+'个独立FDS工况；':'')+'已提交：场景第'+row.config.editor_scene.revision+'版，'+(engine==='blender'?'原版Mantaflow':'FDS三维场')+'路线')}catch(e){setSubmitError(e.message);fail(e.message);setTab('render')}finally{setSubmitting(false)}}
- const send=async ids=>{try{await originalApi('/api/v1/review-queue',{method:'POST',body:JSON.stringify({samples:ids})});notify('已送入主平台待审核队列；尚未批准或发布');return true}catch(e){fail(e.message);return false}}
+
+ const submit=async()=>{
+  if(submitting)return
+  setSubmitting(true);setSubmitError('');fail('')
+  try{
+   if(engine==='fds'&&mesh==='auto'&&!recommendation)throw new Error(meshError||'正在计算网格推荐，请稍候')
+   const row=dirty||!scene.config.editor_scene?await save():scene
+   if(!row)return
+   const job=await api(prefix+'/scene-editor/generate','POST',{
+    scene_id:scene.id,
+    scene_revision:row.config.editor_scene.revision,
+    generation:{...generation,engine,...(engine==='fds'?{duration_s:duration,cell_size_m:cellSize,mesh_policy:mesh==='auto'?'auto':'manual'}:{})},
+    idempotency_key:crypto.randomUUID()
+   })
+   await refresh();setOpen(job.id);setTab('jobs')
+   notify('已提交 '+(engine==='blender'?'写实 Blender':'FDS 物理场')+' 仿真任务')
+  }catch(e){setSubmitError(e.message);fail(e.message);setTab('render')}finally{setSubmitting(false)}
+ }
+
+ const send=async ids=>{try{await originalApi('/api/v1/review-queue',{method:'POST',body:JSON.stringify({samples:ids})});notify('已送入样本审核队列');return true}catch(e){fail(e.message);return false}}
  const catalog={weathers:['晴','雨','雪'],viewpoints:['侧视','俯视','第一人称'],augmentations:['噪声','模糊','光照变化'],frame_count:{max:48}}
+
  return {submit,submitting,viewpoints:generation.viewpoints,tabs:[
-  {id:'synthesis',label:'数据合成',icon:Sparkles,content:<SynthesisPanel project={project} sceneId={scene?.id} selectedJob={open} onSubmitted={job=>{setOpen(job.id);refresh();notify('合成作业已提交：复用FDS场，逐组合渲染并增强')}}/>},
-  {id:'render',label:'渲染',icon:Camera,content:<>{submitError&&<p className="editor-error" role="alert">{submitError}</p>}<div className="original-route"><label>仿真引擎<select value={engine} onChange={e=>setEngine(e.target.value)}><option value="blender">原版 Blender / Mantaflow</option><option value="fds">FDS三维场 → Blender</option></select></label><p>{engine==='blender'?'完整保留原版天气、湿度、燃烧物、气体域和模拟设置；其物理场为视觉模拟。':'FDS按场景、温度、湿度、室外风及晴/雨工况推演，再交给Blender渲染。多天气分别求解，视频和时序在本页作业中查看。雨滴为未标定液态近似；雪相变尚未接入。'}</p>{engine==='fds'&&<><label>FDS网格尺寸<select aria-label="FDS网格尺寸" value={mesh} onChange={e=>setMesh(e.target.value)}><option value="auto">自动推荐 · {recommended?recommended+' m':'计算中…'}</option>{[.05,.0625,.075,.1,.125,.15,.2,.25,.3,.4,.5,.6,.625,.75,.8,1,1.25,1.5,2].map(dx=><option key={dx} value={dx}>{dx} m</option>)}</select></label><p>计算域 {domain.join(' × ')} m · 约{cells?.toLocaleString()||'—'}个网格{cells>120000?'，超出本机上限':''}。粗网格会影响火源对齐及细节；精细计算请缩小计算域。</p>{meshError&&<p role="alert">网格推荐失败：{meshError}</p>}{recommendation&&<><p>特征火径 {recommendation.characteristic_fire_diameter_m.toFixed(2)} m · D*/Δx {(recommendation.characteristic_fire_diameter_m/(cellSize||1)).toFixed(1)}。自动推荐仅为起点，仍需网格敏感性验证。</p>{mesh==='auto'&&recommendation.warnings.map(w=><p key={w} role="status">{w}</p>)}</>}<p>室内通过开口和结构形成通风，当前不施加统一室内风；室外风速作用于FDS边界。雨滴从域顶注入，屋顶会遮挡；Blender尚不显示FDS雨滴轨迹。</p>{generation.weathers.includes('雨')&&<><label>降雨强度（mm/h）<input type="number" min="0.1" max="50" step="0.5" value={generation.rain_mm_h??5} onChange={e=>setGeneration(g=>({...g,rain_mm_h:Number(e.target.value)}))}/></label><label>雨滴直径（μm）<input type="number" min="100" max="3000" step="100" value={generation.rain_diameter_um??1000} onChange={e=>setGeneration(g=>({...g,rain_diameter_um:Number(e.target.value)}))}/></label></>}<label>FDS求解时长（秒）<input type="number" min="3" max="60" value={duration} onChange={e=>setDuration(Number(e.target.value))}/></label></>}</div><GenerationSettings physicalMode={engine==='fds'} catalog={catalog} environment={draft?.scenario==='房间火灾'?'室内':'室外'} form={generation} setForm={setGeneration} submitting={submitting} blocked="" onSubmit={submit} notify={notify}/></>},
-  {id:'jobs',label:'作业',icon:ListChecks,badge:jobs.some(j=>['running','queued'].includes(j.state)),content:<><div className="original-route"><button className="be-btn primary" disabled={submitting} onClick={submit}>{submitting?'提交中…':'开始新作业'}</button><button className="be-btn" onClick={()=>setTab('render')}>调整参数</button><button className="be-btn" onClick={()=>setTab('synthesis')}>合成训练数据</button></div>{loadError&&<p role="alert">作业状态暂时无法读取，正在自动重连：{loadError}</p>}<label className="original-route">当前作业<select aria-label="当前作业" value={open||''} onChange={e=>setOpen(e.target.value)}>{jobs.map(j=><option key={j.job_id} value={j.job_id}>{j.request?.[0]?.name||j.job_id} · {new Date(j.created_at).toLocaleTimeString('zh-CN',{hour:'2-digit',minute:'2-digit'})} · {({queued:'排队中',running:'运行中',succeeded:'已完成',failed:'失败',cancelled:'已取消'})[j.state]||j.state}</option>)}</select></label><PhysicalPlayback job={open} project={project}/><details className="original-route"><summary>分组、帧与审核</summary><SceneRuns sceneJobs={jobs} openJob={open} setOpenJob={setOpen} admit={send} datasetId={project} fail={e=>fail(e.message||String(e))} notify={notify} refreshJobs={refresh}/></details><p className="original-route"><a href={`/?project=${project}&run=${open||''}#samples`}>进入样本标注与质检</a> · <a href={`/?project=${project}&run=${open||''}#versions`}>版本与导出</a></p></>}
+  {id:'render',label:'渲染',icon:Camera,content:<>
+   {submitError&&<p className="editor-error" role="alert">{submitError}</p>}
+   <div className="original-route">
+    <div className="engine-switch" role="radiogroup" aria-label="仿真引擎">
+     <button type="button" className={engine==='blender'?'active':''} onClick={()=>setEngine('blender')}>写实 Blender（推荐）</button>
+     <button type="button" className={engine==='fds'?'active':''} onClick={()=>setEngine('fds')}>FDS 物理场</button>
+    </div>
+    <p className="engine-hint">{engine==='blender'?'Mantaflow 高细节流体 + 物理黑体火焰渲染，默认推荐。':'FDS 三维 CFD 物理场求解后交由 Blender 体积渲染。'}</p>
+    {engine==='fds'&&<details className="fds-advanced" open>
+     <summary>FDS 求解参数</summary>
+     <label>网格尺寸
+      <select aria-label="FDS网格尺寸" value={mesh} onChange={e=>setMesh(e.target.value)}>
+       <option value="auto">自动推荐 · {recommended?recommended+' m':'计算中…'}</option>
+       {[.05,.075,.1,.15,.2,.25,.3,.4,.5,.75,1].map(dx=><option key={dx} value={dx}>{dx} m</option>)}
+      </select>
+     </label>
+     <p className="mesh-meta">计算域 {domain.join('×')} m · 约 {cells?.toLocaleString()||'—'} 网格{cells>120000?'（超出上限）':''}</p>
+     {meshError&&<p className="editor-error" role="alert">{meshError}</p>}
+     <label>求解时长（秒）<input type="number" min="3" max="60" value={duration} onChange={e=>setDuration(Number(e.target.value))}/></label>
+     {generation.weathers.includes('雨')&&<>
+      <label>降雨强度（mm/h）<input type="number" min="0.1" max="50" step="0.5" value={generation.rain_mm_h??5} onChange={e=>setGeneration(g=>({...g,rain_mm_h:Number(e.target.value)}))}/></label>
+      <label>雨滴直径（μm）<input type="number" min="100" max="3000" step="100" value={generation.rain_diameter_um??1000} onChange={e=>setGeneration(g=>({...g,rain_diameter_um:Number(e.target.value)}))}/></label>
+     </>}
+    </details>}
+   </div>
+   <GenerationSettings physicalMode={engine==='fds'} catalog={catalog} environment={draft?.scenario==='房间火灾'?'室内':'室外'} form={generation} setForm={setGeneration} submitting={submitting} blocked="" onSubmit={submit} notify={notify}/>
+  </>},
+  {id:'synthesis',label:'合成',icon:Sparkles,content:<SynthesisPanel project={project} sceneId={scene?.id} selectedJob={open} onSubmitted={job=>{setOpen(job.id);refresh();notify('合成任务已提交')}}/>},
+  {id:'jobs',label:'作业',icon:ListChecks,badge:jobs.some(j=>['running','queued'].includes(j.state)),content:<>
+   <div className="original-route job-actions"><button className="be-btn primary" disabled={submitting} onClick={submit}>{submitting?'提交中…':'开始新作业'}</button><button className="be-btn" onClick={()=>setTab('render')}>参数</button><button className="be-btn" onClick={()=>setTab('synthesis')}>合成</button></div>
+   {loadError&&<p className="editor-error" role="alert">{loadError}</p>}
+   <label className="original-route">当前作业<select aria-label="当前作业" value={open||''} onChange={e=>setOpen(e.target.value)}>{jobs.map(j=><option key={j.job_id} value={j.job_id}>{j.request?.[0]?.name||j.job_id} · {({queued:'排队中',running:'运行中',succeeded:'已完成',failed:'失败',cancelled:'已取消'})[j.state]||j.state}</option>)}</select></label>
+   <PhysicalPlayback job={open} project={project}/>
+   <details className="original-route"><summary>帧序列与送审</summary><SceneRuns sceneJobs={jobs} openJob={open} setOpenJob={setOpen} admit={send} datasetId={project} fail={e=>fail(e.message||String(e))} notify={notify} refreshJobs={refresh}/></details>
+   <p className="original-route"><a href={`/?project=${project}&run=${open||''}#samples`}>样本审核</a> · <a href={`/?project=${project}&run=${open||''}#versions`}>版本导出</a></p>
+  </>}
  ]}
 }

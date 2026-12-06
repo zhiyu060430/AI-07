@@ -1,0 +1,811 @@
+{
+  "count": 161,
+  "total_bytes": 2636460,
+  "assets": {
+    "painted_wooden_sofa": {
+      "source": "Poly Haven",
+      "license": "CC0",
+      "bytes": 313908
+    },
+    "WoodenTable_01": {
+      "source": "Poly Haven",
+      "license": "CC0",
+      "bytes": 159416
+    },
+    "potted_plant_04": {
+      "source": "Poly Haven",
+      "license": "CC0",
+      "bytes": 378624
+    },
+    "wooden_crate_01": {
+      "source": "Poly Haven",
+      "license": "CC0",
+      "bytes": 307636
+    },
+    "boulder_01": {
+      "source": "AI-07 CC0 Low-Poly",
+      "license": "CC0",
+      "bytes": 2636
+    },
+    "BirchTree_1": {
+      "source": "Quaternius Ultimate Nature",
+      "license": "CC0",
+      "bytes": 12832
+    },
+    "BirchTree_2": {
+      "source": "Quaternius Ultimate Nature",
+      "license": "CC0",
+      "bytes": 12840
+    },
+    "BirchTree_3": {
+      "source": "Quaternius Ultimate Nature",
+      "license": "CC0",
+      "bytes": 12836
+    },
+    "BirchTree_4": {
+      "source": "Quaternius Ultimate Nature",
+      "license": "CC0",
+      "bytes": 12836
+    },
+    "BirchTree_5": {
+      "source": "Quaternius Ultimate Nature",
+      "license": "CC0",
+      "bytes": 12832
+    },
+    "BirchTree_Autumn_1": {
+      "source": "Quaternius Ultimate Nature",
+      "license": "CC0",
+      "bytes": 12840
+    },
+    "BirchTree_Autumn_2": {
+      "source": "Quaternius Ultimate Nature",
+      "license": "CC0",
+      "bytes": 12832
+    },
+    "BirchTree_Autumn_3": {
+      "source": "Quaternius Ultimate Nature",
+      "license": "CC0",
+      "bytes": 12844
+    },
+    "BirchTree_Autumn_4": {
+      "source": "Quaternius Ultimate Nature",
+      "license": "CC0",
+      "bytes": 12840
+    },
+    "BirchTree_Autumn_5": {
+      "source": "Quaternius Ultimate Nature",
+      "license": "CC0",
+      "bytes": 12836
+    },
+    "BirchTree_Dead_1": {
+      "source": "Quaternius Ultimate Nature",
+      "license": "CC0",
+      "bytes": 10460
+    },
+    "BirchTree_Dead_2": {
+      "source": "Quaternius Ultimate Nature",
+      "license": "CC0",
+      "bytes": 10464
+    },
+    "BirchTree_Dead_3": {
+      "source": "Quaternius Ultimate Nature",
+      "license": "CC0",
+      "bytes": 10456
+    },
+    "BirchTree_Dead_4": {
+      "source": "Quaternius Ultimate Nature",
+      "license": "CC0",
+      "bytes": 10456
+    },
+    "BirchTree_Dead_5": {
+      "source": "Quaternius Ultimate Nature",
+      "license": "CC0",
+      "bytes": 10460
+    },
+    "BirchTree_Dead_Snow_1": {
+      "source": "Quaternius Ultimate Nature",
+      "license": "CC0",
+      "bytes": 10460
+    },
+    "BirchTree_Dead_Snow_2": {
+      "source": "Quaternius Ultimate Nature",
+      "license": "CC0",
+      "bytes": 10456
+    },
+    "BirchTree_Dead_Snow_3": {
+      "source": "Quaternius Ultimate Nature",
+      "license": "CC0",
+      "bytes": 10460
+    },
+    "BirchTree_Dead_Snow_4": {
+      "source": "Quaternius Ultimate Nature",
+      "license": "CC0",
+      "bytes": 10456
+    },
+    "BirchTree_Dead_Snow_5": {
+      "source": "Quaternius Ultimate Nature",
+      "license": "CC0",
+      "bytes": 10460
+    },
+    "BirchTree_Snow_1": {
+      "source": "Quaternius Ultimate Nature",
+      "license": "CC0",
+      "bytes": 12832
+    },
+    "BirchTree_Snow_2": {
+      "source": "Quaternius Ultimate Nature",
+      "license": "CC0",
+      "bytes": 12840
+    },
+    "BirchTree_Snow_3": {
+      "source": "Quaternius Ultimate Nature",
+      "license": "CC0",
+      "bytes": 12836
+    },
+    "BirchTree_Snow_4": {
+      "source": "Quaternius Ultimate Nature",
+      "license": "CC0",
+      "bytes": 12840
+    },
+    "BirchTree_Snow_5": {
+      "source": "Quaternius Ultimate Nature",
+      "license": "CC0",
+      "bytes": 12832
+    },
+    "BushBerries_1": {
+      "source": "Quaternius Ultimate Nature",
+      "license": "CC0",
+      "bytes": 14640
+    },
+    "BushBerries_2": {
+      "source": "Quaternius Ultimate Nature",
+      "license": "CC0",
+      "bytes": 14640
+    },
+    "Bush_1": {
+      "source": "Quaternius Ultimate Nature",
+      "license": "CC0",
+      "bytes": 5076
+    },
+    "Bush_2": {
+      "source": "Quaternius Ultimate Nature",
+      "license": "CC0",
+      "bytes": 5080
+    },
+    "Bush_Snow_1": {
+      "source": "Quaternius Ultimate Nature",
+      "license": "CC0",
+      "bytes": 5020
+    },
+    "Bush_Snow_2": {
+      "source": "Quaternius Ultimate Nature",
+      "license": "CC0",
+      "bytes": 5020
+    },
+    "CactusFlower_1": {
+      "source": "Quaternius Ultimate Nature",
+      "license": "CC0",
+      "bytes": 5024
+    },
+    "CactusFlowers_2": {
+      "source": "Quaternius Ultimate Nature",
+      "license": "CC0",
+      "bytes": 5020
+    },
+    "CactusFlowers_3": {
+      "source": "Quaternius Ultimate Nature",
+      "license": "CC0",
+      "bytes": 5020
+    },
+    "CactusFlowers_4": {
+      "source": "Quaternius Ultimate Nature",
+      "license": "CC0",
+      "bytes": 5016
+    },
+    "CactusFlowers_5": {
+      "source": "Quaternius Ultimate Nature",
+      "license": "CC0",
+      "bytes": 5016
+    },
+    "Cactus_1": {
+      "source": "Quaternius Ultimate Nature",
+      "license": "CC0",
+      "bytes": 5020
+    },
+    "Cactus_2": {
+      "source": "Quaternius Ultimate Nature",
+      "license": "CC0",
+      "bytes": 5020
+    },
+    "Cactus_3": {
+      "source": "Quaternius Ultimate Nature",
+      "license": "CC0",
+      "bytes": 5020
+    },
+    "Cactus_4": {
+      "source": "Quaternius Ultimate Nature",
+      "license": "CC0",
+      "bytes": 5012
+    },
+    "Cactus_5": {
+      "source": "Quaternius Ultimate Nature",
+      "license": "CC0",
+      "bytes": 5020
+    },
+    "CommonTree_1": {
+      "source": "Quaternius Ultimate Nature",
+      "license": "CC0",
+      "bytes": 12956
+    },
+    "CommonTree_2": {
+      "source": "Quaternius Ultimate Nature",
+      "license": "CC0",
+      "bytes": 12964
+    },
+    "CommonTree_3": {
+      "source": "Quaternius Ultimate Nature",
+      "license": "CC0",
+      "bytes": 12960
+    },
+    "CommonTree_4": {
+      "source": "Quaternius Ultimate Nature",
+      "license": "CC0",
+      "bytes": 12952
+    },
+    "CommonTree_5": {
+      "source": "Quaternius Ultimate Nature",
+      "license": "CC0",
+      "bytes": 12956
+    },
+    "CommonTree_Autumn_1": {
+      "source": "Quaternius Ultimate Nature",
+      "license": "CC0",
+      "bytes": 12836
+    },
+    "CommonTree_Autumn_2": {
+      "source": "Quaternius Ultimate Nature",
+      "license": "CC0",
+      "bytes": 12840
+    },
+    "CommonTree_Autumn_3": {
+      "source": "Quaternius Ultimate Nature",
+      "license": "CC0",
+      "bytes": 12844
+    },
+    "CommonTree_Autumn_4": {
+      "source": "Quaternius Ultimate Nature",
+      "license": "CC0",
+      "bytes": 12836
+    },
+    "CommonTree_Autumn_5": {
+      "source": "Quaternius Ultimate Nature",
+      "license": "CC0",
+      "bytes": 12832
+    },
+    "CommonTree_Dead_1": {
+      "source": "Quaternius Ultimate Nature",
+      "license": "CC0",
+      "bytes": 10452
+    },
+    "CommonTree_Dead_2": {
+      "source": "Quaternius Ultimate Nature",
+      "license": "CC0",
+      "bytes": 10456
+    },
+    "CommonTree_Dead_3": {
+      "source": "Quaternius Ultimate Nature",
+      "license": "CC0",
+      "bytes": 10460
+    },
+    "CommonTree_Dead_4": {
+      "source": "Quaternius Ultimate Nature",
+      "license": "CC0",
+      "bytes": 10460
+    },
+    "CommonTree_Dead_5": {
+      "source": "Quaternius Ultimate Nature",
+      "license": "CC0",
+      "bytes": 10456
+    },
+    "CommonTree_Dead_Snow_1": {
+      "source": "Quaternius Ultimate Nature",
+      "license": "CC0",
+      "bytes": 10460
+    },
+    "CommonTree_Dead_Snow_2": {
+      "source": "Quaternius Ultimate Nature",
+      "license": "CC0",
+      "bytes": 10460
+    },
+    "CommonTree_Dead_Snow_3": {
+      "source": "Quaternius Ultimate Nature",
+      "license": "CC0",
+      "bytes": 10460
+    },
+    "CommonTree_Dead_Snow_4": {
+      "source": "Quaternius Ultimate Nature",
+      "license": "CC0",
+      "bytes": 10464
+    },
+    "CommonTree_Dead_Snow_5": {
+      "source": "Quaternius Ultimate Nature",
+      "license": "CC0",
+      "bytes": 10464
+    },
+    "CommonTree_Snow_1": {
+      "source": "Quaternius Ultimate Nature",
+      "license": "CC0",
+      "bytes": 12840
+    },
+    "CommonTree_Snow_2": {
+      "source": "Quaternius Ultimate Nature",
+      "license": "CC0",
+      "bytes": 12832
+    },
+    "CommonTree_Snow_3": {
+      "source": "Quaternius Ultimate Nature",
+      "license": "CC0",
+      "bytes": 12844
+    },
+    "CommonTree_Snow_4": {
+      "source": "Quaternius Ultimate Nature",
+      "license": "CC0",
+      "bytes": 12828
+    },
+    "CommonTree_Snow_5": {
+      "source": "Quaternius Ultimate Nature",
+      "license": "CC0",
+      "bytes": 12828
+    },
+    "Corn_1": {
+      "source": "Quaternius Ultimate Nature",
+      "license": "CC0",
+      "bytes": 2636
+    },
+    "Corn_2": {
+      "source": "Quaternius Ultimate Nature",
+      "license": "CC0",
+      "bytes": 2636
+    },
+    "Flowers": {
+      "source": "Quaternius Ultimate Nature",
+      "license": "CC0",
+      "bytes": 5024
+    },
+    "Grass": {
+      "source": "Quaternius Ultimate Nature",
+      "license": "CC0",
+      "bytes": 5080
+    },
+    "Grass_2": {
+      "source": "Quaternius Ultimate Nature",
+      "license": "CC0",
+      "bytes": 5084
+    },
+    "Grass_Short": {
+      "source": "Quaternius Ultimate Nature",
+      "license": "CC0",
+      "bytes": 5076
+    },
+    "Lilypad": {
+      "source": "Quaternius Ultimate Nature",
+      "license": "CC0",
+      "bytes": 2632
+    },
+    "PalmTree_1": {
+      "source": "Quaternius Ultimate Nature",
+      "license": "CC0",
+      "bytes": 12828
+    },
+    "PalmTree_2": {
+      "source": "Quaternius Ultimate Nature",
+      "license": "CC0",
+      "bytes": 12840
+    },
+    "PalmTree_3": {
+      "source": "Quaternius Ultimate Nature",
+      "license": "CC0",
+      "bytes": 12832
+    },
+    "PalmTree_4": {
+      "source": "Quaternius Ultimate Nature",
+      "license": "CC0",
+      "bytes": 12832
+    },
+    "PineTree_1": {
+      "source": "Quaternius Ultimate Nature",
+      "license": "CC0",
+      "bytes": 13472
+    },
+    "PineTree_2": {
+      "source": "Quaternius Ultimate Nature",
+      "license": "CC0",
+      "bytes": 13472
+    },
+    "PineTree_3": {
+      "source": "Quaternius Ultimate Nature",
+      "license": "CC0",
+      "bytes": 13472
+    },
+    "PineTree_4": {
+      "source": "Quaternius Ultimate Nature",
+      "license": "CC0",
+      "bytes": 13476
+    },
+    "PineTree_5": {
+      "source": "Quaternius Ultimate Nature",
+      "license": "CC0",
+      "bytes": 13472
+    },
+    "PineTree_Autumn_1": {
+      "source": "Quaternius Ultimate Nature",
+      "license": "CC0",
+      "bytes": 13476
+    },
+    "PineTree_Autumn_2": {
+      "source": "Quaternius Ultimate Nature",
+      "license": "CC0",
+      "bytes": 13476
+    },
+    "PineTree_Autumn_3": {
+      "source": "Quaternius Ultimate Nature",
+      "license": "CC0",
+      "bytes": 13476
+    },
+    "PineTree_Autumn_4": {
+      "source": "Quaternius Ultimate Nature",
+      "license": "CC0",
+      "bytes": 13476
+    },
+    "PineTree_Autumn_5": {
+      "source": "Quaternius Ultimate Nature",
+      "license": "CC0",
+      "bytes": 13472
+    },
+    "PineTree_Snow_1": {
+      "source": "Quaternius Ultimate Nature",
+      "license": "CC0",
+      "bytes": 13472
+    },
+    "PineTree_Snow_2": {
+      "source": "Quaternius Ultimate Nature",
+      "license": "CC0",
+      "bytes": 13472
+    },
+    "PineTree_Snow_3": {
+      "source": "Quaternius Ultimate Nature",
+      "license": "CC0",
+      "bytes": 13472
+    },
+    "PineTree_Snow_4": {
+      "source": "Quaternius Ultimate Nature",
+      "license": "CC0",
+      "bytes": 13476
+    },
+    "PineTree_Snow_5": {
+      "source": "Quaternius Ultimate Nature",
+      "license": "CC0",
+      "bytes": 13472
+    },
+    "Plant_1": {
+      "source": "Quaternius Ultimate Nature",
+      "license": "CC0",
+      "bytes": 5080
+    },
+    "Plant_2": {
+      "source": "Quaternius Ultimate Nature",
+      "license": "CC0",
+      "bytes": 5080
+    },
+    "Plant_3": {
+      "source": "Quaternius Ultimate Nature",
+      "license": "CC0",
+      "bytes": 5080
+    },
+    "Plant_4": {
+      "source": "Quaternius Ultimate Nature",
+      "license": "CC0",
+      "bytes": 5076
+    },
+    "Plant_5": {
+      "source": "Quaternius Ultimate Nature",
+      "license": "CC0",
+      "bytes": 5076
+    },
+    "Rock_1": {
+      "source": "Quaternius Ultimate Nature",
+      "license": "CC0",
+      "bytes": 2636
+    },
+    "Rock_2": {
+      "source": "Quaternius Ultimate Nature",
+      "license": "CC0",
+      "bytes": 2636
+    },
+    "Rock_3": {
+      "source": "Quaternius Ultimate Nature",
+      "license": "CC0",
+      "bytes": 2632
+    },
+    "Rock_4": {
+      "source": "Quaternius Ultimate Nature",
+      "license": "CC0",
+      "bytes": 2636
+    },
+    "Rock_5": {
+      "source": "Quaternius Ultimate Nature",
+      "license": "CC0",
+      "bytes": 2636
+    },
+    "Rock_6": {
+      "source": "Quaternius Ultimate Nature",
+      "license": "CC0",
+      "bytes": 2640
+    },
+    "Rock_7": {
+      "source": "Quaternius Ultimate Nature",
+      "license": "CC0",
+      "bytes": 2636
+    },
+    "Rock_Moss_1": {
+      "source": "Quaternius Ultimate Nature",
+      "license": "CC0",
+      "bytes": 2636
+    },
+    "Rock_Moss_2": {
+      "source": "Quaternius Ultimate Nature",
+      "license": "CC0",
+      "bytes": 2636
+    },
+    "Rock_Moss_3": {
+      "source": "Quaternius Ultimate Nature",
+      "license": "CC0",
+      "bytes": 2636
+    },
+    "Rock_Moss_4": {
+      "source": "Quaternius Ultimate Nature",
+      "license": "CC0",
+      "bytes": 2632
+    },
+    "Rock_Moss_5": {
+      "source": "Quaternius Ultimate Nature",
+      "license": "CC0",
+      "bytes": 2636
+    },
+    "Rock_Moss_6": {
+      "source": "Quaternius Ultimate Nature",
+      "license": "CC0",
+      "bytes": 2636
+    },
+    "Rock_Moss_7": {
+      "source": "Quaternius Ultimate Nature",
+      "license": "CC0",
+      "bytes": 2632
+    },
+    "Rock_Snow_1": {
+      "source": "Quaternius Ultimate Nature",
+      "license": "CC0",
+      "bytes": 2640
+    },
+    "Rock_Snow_2": {
+      "source": "Quaternius Ultimate Nature",
+      "license": "CC0",
+      "bytes": 2636
+    },
+    "Rock_Snow_3": {
+      "source": "Quaternius Ultimate Nature",
+      "license": "CC0",
+      "bytes": 2640
+    },
+    "Rock_Snow_4": {
+      "source": "Quaternius Ultimate Nature",
+      "license": "CC0",
+      "bytes": 2636
+    },
+    "Rock_Snow_5": {
+      "source": "Quaternius Ultimate Nature",
+      "license": "CC0",
+      "bytes": 2632
+    },
+    "Rock_Snow_6": {
+      "source": "Quaternius Ultimate Nature",
+      "license": "CC0",
+      "bytes": 2636
+    },
+    "Rock_Snow_7": {
+      "source": "Quaternius Ultimate Nature",
+      "license": "CC0",
+      "bytes": 2636
+    },
+    "TreeStump": {
+      "source": "Quaternius Ultimate Nature",
+      "license": "CC0",
+      "bytes": 12968
+    },
+    "TreeStump_Moss": {
+      "source": "Quaternius Ultimate Nature",
+      "license": "CC0",
+      "bytes": 12960
+    },
+    "TreeStump_Snow": {
+      "source": "Quaternius Ultimate Nature",
+      "license": "CC0",
+      "bytes": 12844
+    },
+    "Wheat": {
+      "source": "Quaternius Ultimate Nature",
+      "license": "CC0",
+      "bytes": 2636
+    },
+    "Willow_1": {
+      "source": "Quaternius Ultimate Nature",
+      "license": "CC0",
+      "bytes": 12952
+    },
+    "Willow_2": {
+      "source": "Quaternius Ultimate Nature",
+      "license": "CC0",
+      "bytes": 12952
+    },
+    "Willow_3": {
+      "source": "Quaternius Ultimate Nature",
+      "license": "CC0",
+      "bytes": 12956
+    },
+    "Willow_4": {
+      "source": "Quaternius Ultimate Nature",
+      "license": "CC0",
+      "bytes": 12948
+    },
+    "Willow_5": {
+      "source": "Quaternius Ultimate Nature",
+      "license": "CC0",
+      "bytes": 12956
+    },
+    "Willow_Autumn_1": {
+      "source": "Quaternius Ultimate Nature",
+      "license": "CC0",
+      "bytes": 12836
+    },
+    "Willow_Autumn_2": {
+      "source": "Quaternius Ultimate Nature",
+      "license": "CC0",
+      "bytes": 12832
+    },
+    "Willow_Autumn_3": {
+      "source": "Quaternius Ultimate Nature",
+      "license": "CC0",
+      "bytes": 12840
+    },
+    "Willow_Autumn_4": {
+      "source": "Quaternius Ultimate Nature",
+      "license": "CC0",
+      "bytes": 12840
+    },
+    "Willow_Autumn_5": {
+      "source": "Quaternius Ultimate Nature",
+      "license": "CC0",
+      "bytes": 12836
+    },
+    "Willow_Dead_1": {
+      "source": "Quaternius Ultimate Nature",
+      "license": "CC0",
+      "bytes": 10456
+    },
+    "Willow_Dead_2": {
+      "source": "Quaternius Ultimate Nature",
+      "license": "CC0",
+      "bytes": 10460
+    },
+    "Willow_Dead_3": {
+      "source": "Quaternius Ultimate Nature",
+      "license": "CC0",
+      "bytes": 10456
+    },
+    "Willow_Dead_4": {
+      "source": "Quaternius Ultimate Nature",
+      "license": "CC0",
+      "bytes": 10460
+    },
+    "Willow_Dead_5": {
+      "source": "Quaternius Ultimate Nature",
+      "license": "CC0",
+      "bytes": 10460
+    },
+    "Willow_Dead_Snow_1": {
+      "source": "Quaternius Ultimate Nature",
+      "license": "CC0",
+      "bytes": 10460
+    },
+    "Willow_Dead_Snow_2": {
+      "source": "Quaternius Ultimate Nature",
+      "license": "CC0",
+      "bytes": 10460
+    },
+    "Willow_Dead_Snow_3": {
+      "source": "Quaternius Ultimate Nature",
+      "license": "CC0",
+      "bytes": 10456
+    },
+    "Willow_Dead_Snow_4": {
+      "source": "Quaternius Ultimate Nature",
+      "license": "CC0",
+      "bytes": 10456
+    },
+    "Willow_Dead_Snow_5": {
+      "source": "Quaternius Ultimate Nature",
+      "license": "CC0",
+      "bytes": 10460
+    },
+    "Willow_Snow_1": {
+      "source": "Quaternius Ultimate Nature",
+      "license": "CC0",
+      "bytes": 12836
+    },
+    "Willow_Snow_2": {
+      "source": "Quaternius Ultimate Nature",
+      "license": "CC0",
+      "bytes": 12836
+    },
+    "Willow_Snow_3": {
+      "source": "Quaternius Ultimate Nature",
+      "license": "CC0",
+      "bytes": 12836
+    },
+    "Willow_Snow_4": {
+      "source": "Quaternius Ultimate Nature",
+      "license": "CC0",
+      "bytes": 12828
+    },
+    "Willow_Snow_5": {
+      "source": "Quaternius Ultimate Nature",
+      "license": "CC0",
+      "bytes": 12840
+    },
+    "WoodLog": {
+      "source": "Quaternius Ultimate Nature",
+      "license": "CC0",
+      "bytes": 1960
+    },
+    "WoodLog_Moss": {
+      "source": "Quaternius Ultimate Nature",
+      "license": "CC0",
+      "bytes": 1964
+    },
+    "WoodLog_Snow": {
+      "source": "Quaternius Ultimate Nature",
+      "license": "CC0",
+      "bytes": 1960
+    },
+    "Barrel_01": {
+      "source": "Poly Haven",
+      "license": "CC0",
+      "bytes": 16480
+    },
+    "Barrel_02": {
+      "source": "Poly Haven",
+      "license": "CC0",
+      "bytes": 16488
+    },
+    "barrel_03": {
+      "source": "Poly Haven",
+      "license": "CC0",
+      "bytes": 16480
+    },
+    "wooden_crate_02": {
+      "source": "Poly Haven",
+      "license": "CC0",
+      "bytes": 5388
+    },
+    "small_lpg_tank": {
+      "source": "Poly Haven",
+      "license": "CC0",
+      "bytes": 12124
+    },
+    "plastic_container": {
+      "source": "Poly Haven",
+      "license": "CC0",
+      "bytes": 5392
+    }
+  }
+}

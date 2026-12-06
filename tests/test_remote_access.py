@@ -7,17 +7,17 @@ from test_platform import client,login
 def test_architect_admin_and_product_member_permissions(client,monkeypatch):
     monkeypatch.setenv('AI07_MANAGED_ACCOUNTS','1')
     admin=login(client)
-    assert admin['role']=='architect'
+    assert admin['role']=='admin'
     assert client.get('/api/projects/ai07/users').status_code==200
-    product=client.post('/api/projects/ai07/users',json={
-        'username':'product_member','password':'test-password-123','role':'product'})
-    assert product.status_code==200
+    researcher=client.post('/api/projects/ai07/users',json={
+        'username':'researcher_member','password':'test-password-123','role':'researcher'})
+    assert researcher.status_code==200
     assert client.post('/api/projects',json={'name':'Admin project'}).status_code==200
     client.post('/api/logout')
-    assert client.post('/api/login',json={'username':'product_member','password':'test-password-123'}).status_code==200
+    assert client.post('/api/login',json={'username':'researcher_member','password':'test-password-123'}).status_code==200
     assert client.get('/api/projects/ai07/users').status_code==403
     assert client.post('/api/projects/ai07/users',json={
-        'username':'forbidden_member','password':'test-password-123','role':'architect'}).status_code==403
+        'username':'forbidden_member','password':'test-password-123','role':'admin'}).status_code==403
     assert client.post('/api/projects',json={'name':'Forbidden project'}).status_code==403
     assert client.post('/api/settings/label-studio',json={}).status_code==403
 

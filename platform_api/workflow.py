@@ -41,7 +41,7 @@ def capabilities(project:str,user=Depends(current_user),db=Depends(db_session)):
 
 @router.post('/evaluations/distribution')
 def distribution(project:str,data:dict,user=Depends(current_user),db=Depends(db_session)):
-    web=application();web.access(db,user,project,True,{'product','architect','tester'})
+    web=application();web.access(db,user,project,True,web.BUILDERS)
     real=web.scoped(db,Run,str(data.get('real_run','')),user);synthetic=web.scoped(db,Run,str(data.get('synthetic_run','')),user)
     if real.project_id!=project or synthetic.project_id!=project or real.route!='real' or synthetic.route not in {'physics'}:raise ValueError('需选择同项目真实参照和物理/扩散合成批次；程序预览不可用于该评价')
     metric=data.get('metric','fid');dims=data.get('dims',64)
@@ -60,7 +60,7 @@ def distribution(project:str,data:dict,user=Depends(current_user),db=Depends(db_
 
 @router.post('/evaluations/detector-comparisons')
 def detector_comparison(project:str,data:dict,user=Depends(current_user),db=Depends(db_session)):
-    web=application();web.access(db,user,project,True,{'product','architect','tester'})
+    web=application();web.access(db,user,project,True,web.BUILDERS)
     real=version_root(db,project,data.get('real_version',''),user);synthetic=version_root(db,project,data.get('synthetic_version',''),user)
     splits,syn,_=detector_inputs(real,synthetic)
     params={'epochs':data.get('epochs',5),'batch':data.get('batch',4),'imgsz':data.get('imgsz',384),'seed':data.get('seed',42),'device':'0'}

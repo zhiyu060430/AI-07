@@ -87,7 +87,7 @@ def _material(bpy, name, color, emission=0.0, alpha=1.0):
 
 
 def _gas_material(bpy):
-    """Blackbody flame plus gray smoke. Heat is not Kelvin, so it is mapped first."""
+    """Photorealistic blackbody flame (1100K-2800K) plus dark charcoal smoke."""
     material = bpy.data.materials.new(name="gas_volume")
     material.use_nodes = True
     nodes = material.node_tree.nodes
@@ -95,52 +95,41 @@ def _gas_material(bpy):
     nodes.clear()
     output = nodes.new("ShaderNodeOutputMaterial")
     volume = nodes.new("ShaderNodeVolumePrincipled")
-    volume.inputs["Density"].default_value = 8.0
+    volume.inputs["Density"].default_value = 3.5
     volume.inputs["Density Attribute"].default_value = "density"
-    volume.inputs["Absorption Color"].default_value = (0.55, 0.55, 0.55, 1.0)
-    volume.inputs["Blackbody Tint"].default_value = (1.0, 0.8, 0.55, 1.0)
-    # The default attribute multiplies this mapped Kelvin by the heat grid and
-    # clips the flame to a white block. The MapRange below is the only scale.
+    volume.inputs["Absorption Color"].default_value = (0.14, 0.13, 0.13, 1.0)
+    volume.inputs["Anisotropy"].default_value = 0.25
+    volume.inputs["Blackbody Tint"].default_value = (1.0, 0.72, 0.42, 1.0)
     volume.inputs["Temperature Attribute"].default_value = ""
-    # The smoke color grid is near black on a clear day when left at the
-    # default. A floor keeps the plume gray if that grid is missing.
     color = nodes.new("ShaderNodeAttribute")
     color.attribute_name = "color"
     color.attribute_type = "GEOMETRY"
     floor = nodes.new("ShaderNodeVectorMath")
     floor.operation = "MAXIMUM"
-    floor.inputs[1].default_value = (0.35, 0.35, 0.35)
+    floor.inputs[1].default_value = (0.16, 0.16, 0.18)
     links.new(color.outputs["Color"], floor.inputs[0])
     links.new(floor.outputs["Vector"], volume.inputs["Color"])
-    # Blender 4.5 exposes the same heat grid under both names.
-    temperature = nodes.new("ShaderNodeAttribute")
-    temperature.attribute_name = "temperature"
-    temperature.attribute_type = "GEOMETRY"
-    heat = nodes.new("ShaderNodeAttribute")
-    heat.attribute_name = "heat"
-    heat.attribute_type = "GEOMETRY"
-    added = nodes.new("ShaderNodeMath")
-    added.operation = "ADD"
-    links.new(temperature.outputs["Fac"], added.inputs[0])
-    links.new(heat.outputs["Fac"], added.inputs[1])
-    mapped = nodes.new("ShaderNodeMapRange")
-    mapped.clamp = True
-    mapped.inputs["From Min"].default_value = 0.4
-    mapped.inputs["From Max"].default_value = 2.4
-    mapped.inputs["To Min"].default_value = 1300.0
-    mapped.inputs["To Max"].default_value = 1900.0
-    links.new(added.outputs["Value"], mapped.inputs["Value"])
-    links.new(mapped.outputs["Result"], volume.inputs["Temperature"])
     flame = nodes.new("ShaderNodeAttribute")
     flame.attribute_name = "flame"
     flame.attribute_type = "GEOMETRY"
+    mapped = nodes.new("ShaderNodeMapRange")
+    mapped.interpolation_type = "SMOOTHSTEP"
+    mapped.clamp = True
+    mapped.inputs["From Min"].default_value = 0.08
+    mapped.inputs["From Max"].default_value = 0.95
+    mapped.inputs["To Min"].default_value = 1100.0
+    mapped.inputs["To Max"].default_value = 2800.0
+    links.new(flame.outputs["Fac"], mapped.inputs["Value"])
+    links.new(mapped.outputs["Result"], volume.inputs["Temperature"])
+    shaped = nodes.new("ShaderNodeMath")
+    shaped.operation = "POWER"
+    shaped.inputs[1].default_value = 1.8
+    links.new(flame.outputs["Fac"], shaped.inputs[0])
     gain = nodes.new("ShaderNodeMath")
     gain.operation = "MULTIPLY"
-    gain.inputs[1].default_value = 4.0
-    links.new(flame.outputs["Fac"], gain.inputs[0])
+    gain.inputs[1].default_value = 8.0
+    links.new(shaped.outputs["Value"], gain.inputs[0])
     links.new(gain.outputs["Value"], volume.inputs["Blackbody Intensity"])
-    # Cycles does not write shader AOVs from a volume, so the flame and smoke
-    # masks are render passes. Only the ember surface writes an AOV.
     links.new(volume.outputs["Volume"], output.inputs["Volume"])
     return material
 
@@ -206,11 +195,11 @@ def _gas_domain(bpy):
     settings.use_noise = noise > 0
     if noise > 0:
         settings.noise_scale = noise
-        settings.noise_strength = 0.5
-    vorticity = float(sim["vorticity"])
+        settings.noise_strength = 0.65
+    vorticity = max(float(sim["vorticity"]), 0.25)
     settings.vorticity = vorticity
-    # The flame curls a little more than the smoke, in the default 0.22 : 0.35.
-    settings.flame_vorticity = vorticity * 0.35 / 0.22
+    # Flames curl aggressively in real buoyant plumes.
+    settings.flame_vorticity = max(vorticity * 1.9, 0.45)
     ambient = PARAMS["ambient"]
     # Warmer ambient air is lighter: less buoyancy for the same heat.
     settings.alpha = float(ambient["alpha"])
@@ -231,12 +220,10 @@ def _gas_domain(bpy):
     settings.cache_frame_start = 1
     settings.cache_frame_end = int(PARAMS["warmup"]) + int(PARAMS["frame_count"])
     domain.data.materials.append(_gas_material(bpy))
-    # The camera still sees the flame. Diffuse rays do not, so the lit floor
-    # stays out of the flame mask.
-    # Diffuse rays stay blind so the floor is not painted by the flame.
-    # Volume scatter stays visible: that is the only way the smoke reaches the camera.
-    domain.visible_diffuse = False
-    domain.visible_glossy = False
+    # Allow the flame to illuminate surrounding floor/walls naturally in RGB.
+    # The Emit pass only records direct emission, so flame masks stay pure.
+    domain.visible_diffuse = True
+    domain.visible_glossy = True
     domain.visible_transmission = False
     domain.visible_volume_scatter = True
     domain.visible_shadow = False
@@ -843,7 +830,21 @@ def _mask_outputs(bpy, scene, output_dir):
     layers = tree.nodes.new("CompositorNodeRLayers")
     layers.layer = layer.name
     composite = tree.nodes.new("CompositorNodeComposite")
-    tree.links.new(layers.outputs["Image"], composite.inputs["Image"])
+    glare = tree.nodes.new("CompositorNodeGlare")
+    glare.glare_type = "FOG_GLOW"
+    glare.quality = "HIGH"
+    if "Threshold" in glare.inputs:
+        glare.inputs["Threshold"].default_value = 4.0
+        if "Strength" in glare.inputs:
+            glare.inputs["Strength"].default_value = 0.18
+        if "Size" in glare.inputs:
+            glare.inputs["Size"].default_value = 0.6
+    else:
+        glare.threshold = 4.0
+        glare.size = 6
+        glare.mix = -0.75
+    tree.links.new(layers.outputs["Image"], glare.inputs["Image"])
+    tree.links.new(glare.outputs["Image"], composite.inputs["Image"])
     emit = tree.nodes.new("CompositorNodeRGBToBW")
     tree.links.new(layers.outputs["Emit"], emit.inputs[0])
     added = tree.nodes.new("CompositorNodeMixRGB")
@@ -984,23 +985,28 @@ def build_scene():
     scene.frame_end = warmup + frame_count
     scene.render.engine = "CYCLES"
     scene.cycles.samples = int(PARAMS["simulation"]["samples"])
-    # Diffuse bounces stay off so the floor is not lit by the flame. Volume
-    # bounces are what make the smoke visible, and max_bounces has to allow them.
-    scene.cycles.max_bounces = 2
-    scene.cycles.diffuse_bounces = 0
-    scene.cycles.glossy_bounces = 0
-    scene.cycles.transmission_bounces = 0
-    scene.cycles.volume_bounces = 2
+    # Enable fire-cast diffuse/glossy illumination and multi-bounce volume scattering.
+    # The Emit pass only captures direct volume emission, keeping masks pure.
+    scene.cycles.max_bounces = 6
+    scene.cycles.diffuse_bounces = 2
+    scene.cycles.glossy_bounces = 1
+    scene.cycles.transmission_bounces = 1
+    scene.cycles.volume_bounces = 4
     try:
         scene.cycles.use_denoising = True
     except AttributeError:
         pass
     try:
-        scene.view_settings.view_transform = "Standard"
+        scene.view_settings.view_transform = "Filmic"
+        scene.view_settings.look = "Medium High Contrast"
     except TypeError:
-        pass
-    scene.render.resolution_x = 256
-    scene.render.resolution_y = 256
+        try:
+            scene.view_settings.view_transform = "Standard"
+        except TypeError:
+            pass
+    res = int(PARAMS.get("resolution") or 512)
+    scene.render.resolution_x = res
+    scene.render.resolution_y = res
     scene.render.resolution_percentage = 100
     scene.render.image_settings.file_format = "PNG"
     output_dir = PARAMS["render_output"]

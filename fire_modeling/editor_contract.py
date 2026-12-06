@@ -15,7 +15,9 @@ SCHEMA='ai07.editor-scene.v1'
 
 def upstream():
     path=Path(__file__).resolve().parents[1]/'integrations/firephantom'
-    os.environ.setdefault('FIREPHANTOM_ASSETS',str(Path(__file__).resolve().parents[1]/'artifacts/scene-assets'))
+    tracked=Path(__file__).resolve().parents[1]/'assets/scene-assets'
+    fallback=Path(__file__).resolve().parents[1]/'artifacts/scene-assets'
+    os.environ.setdefault('FIREPHANTOM_ASSETS',str(tracked if (tracked/'library').is_dir() else fallback))
     if str(path) not in sys.path: sys.path.insert(0,str(path))
     # The upstream physics __init__ imports its Unix-only full engine. Reuse
     # the pure scene modules as a namespace, without importing that engine.

@@ -25,15 +25,15 @@ def test_native_plan_rejects_unknown_service():
 def test_managed_accounts_first_admin_and_no_self_elevation(client,monkeypatch):
     monkeypatch.setenv('AI07_MANAGED_ACCOUNTS','1')
     assert client.get('/api/auth').json()['setup_required']
-    first=client.post('/api/register',json={'username':'owner','password':'long-password-123','role':'tester'})
-    assert first.status_code==200 and first.json()['role']=='architect'
+    first=client.post('/api/register',json={'username':'owner','password':'long-password-123','role':'reviewer'})
+    assert first.status_code==200 and first.json()['role']=='admin'
     client.post('/api/logout')
     assert client.get('/api/auth').json()['registration_open'] is False
-    second=client.post('/api/register',json={'username':'second','password':'long-password-123','role':'product'})
+    second=client.post('/api/register',json={'username':'second','password':'long-password-123','role':'researcher'})
     assert second.status_code==403
     assert client.post('/api/login',json={'username':'owner','password':'long-password-123'}).status_code==200
-    added=client.post('/api/projects/ai07/users',json={'username':'member','password':'long-password-456','role':'tester'})
-    assert added.status_code==200 and added.json()['role']=='tester'
+    added=client.post('/api/projects/ai07/users',json={'username':'member','password':'long-password-456','role':'reviewer'})
+    assert added.status_code==200 and added.json()['role']=='reviewer'
 
 
 def test_cpu_deployment_rejects_unprepared_gpu_job(client,monkeypatch):

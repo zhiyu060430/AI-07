@@ -249,7 +249,7 @@ def action(project:str,id:str,action:str,data:dict,user=Depends(web.current_user
 
 @router.post('/compat/review-queue')
 def review_queue(project:str,data:dict,user=Depends(web.current_user),db=Depends(web.db_session)):
-    web.access(db,user,project,True,web.BUILDERS|{'tester'})
+    web.access(db,user,project,True,web.REVIEWERS)
     for alias in data.get('samples',[]):
         j,s,_=sample(db,user,project,alias)
         if j.status!='succeeded':raise ValueError('作业未成功，不能送审')

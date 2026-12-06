@@ -7,7 +7,7 @@ import secrets
 import time
 from pathlib import Path
 from sqlalchemy import select
-from .db import ROOT, STATE, Session, Base, engine, Project, Scene, Run, Job, Version, Event, Setting
+from .db import ROOT, STATE, Session, Base, engine, User, Project, Scene, Run, Job, Version, Event, Setting
 from fire_modeling.io import read_json, resolve_artifact
 
 DEFAULT_PROJECT='ai07'
@@ -41,6 +41,11 @@ def initialize():
             if not (ROOT/relative/'manifest.json').exists(): continue
             id=hashlib.sha256(relative.encode()).hexdigest()[:24]
             if not db.get(Run,id): db.add(Run(id=id,project_id=DEFAULT_PROJECT,name=name,relative_path=relative,route=route))
+        # Migrate legacy software-team roles to domain roles on startup.
+        legacy_roles={'architect':'admin','developer':'researcher','product':'researcher','ops':'researcher','tester':'reviewer'}
+        for u in db.scalars(select(User)):
+            if u.role in legacy_roles:
+                u.role=legacy_roles[u.role]
         # A stopped worker is never silently reclassified as successful.
         for job in db.scalars(select(Job).where(Job.status=='running',Job.updated<time.time()-90)):
             job.status='interrupted'; job.stage='interrupted'; job.log+='\n工作进程中断，需手动重试。'

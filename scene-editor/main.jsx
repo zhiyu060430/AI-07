@@ -1,53 +1,116 @@
 import React,{useEffect,useRef,useState} from 'react'
 import {createRoot} from 'react-dom/client'
 import {useOriginalPanels} from './OriginalPanels.jsx'
-import {Save,ArrowLeft,Play,FolderOpen} from 'lucide-react'
+import {Save,ArrowLeft,Play} from 'lucide-react'
 import {SceneWorkstation,assetRecord,defaultPlacements,liveLayout,placeAsset,placeAssetAt} from '../integrations/firephantom/web/src/scene-editor.jsx'
 import '../integrations/firephantom/web/src/app.css'
 import './style.css'
 
 const query=new URLSearchParams(location.search),project=query.get('project')||'ai07'
 const prefix=`/api/projects/${encodeURIComponent(project)}`
-async function api(url,method='GET',body){const response=await fetch(url,{method,credentials:'same-origin',headers:body instanceof FormData?{}:{'Content-Type':'application/json'},body:body===undefined?undefined:body instanceof FormData?body:JSON.stringify(body)});const value=await response.json().catch(()=>({}));if(response.status===401)window.dispatchEvent(new Event('editor-login-required'));if(!response.ok)throw new Error(typeof value.detail==='string'?value.detail:'请求失败，请检查场景参数');return value}
-function preset(catalog,scenario){return {schema:'ai07.editor-scene.v1',revision:0,scenario,origin_fuel:'木材',placements:defaultPlacements(catalog,scenario),origin:null,cameras:{},gas_domain:null,simulation:null,structures:null,domain:null,lights:null,viewpoints:['侧视','俯视','第一人称']}}
+
+function redirectToLogin(){
+ const target='/?redirect='+encodeURIComponent(location.pathname+location.search)
+ if(window.parent!==window)window.parent.location.assign(target)
+ else location.assign(target)
+}
+
+async function api(url,method='GET',body){
+ const response=await fetch(url,{method,credentials:'same-origin',headers:body instanceof FormData?{}:{'Content-Type':'application/json'},body:body===undefined?undefined:body instanceof FormData?body:JSON.stringify(body)})
+ const value=await response.json().catch(()=>({}))
+ if(response.status===401){redirectToLogin();throw new Error('请先登录工作台')}
+ if(!response.ok)throw new Error(typeof value.detail==='string'?value.detail:'请求失败，请检查场景参数')
+ return value
+}
+
+function preset(catalog,scenario){
+ return {schema:'ai07.editor-scene.v1',revision:0,scenario,origin_fuel:'木材',placements:defaultPlacements(catalog,scenario),origin:null,cameras:{},gas_domain:null,simulation:null,structures:null,domain:null,lights:null,viewpoints:['侧视','俯视','第一人称']}
+}
 
 function Editor(){
  const [catalog,setCatalog]=useState(null),[scenes,setScenes]=useState([]),[id,setId]=useState(query.get('scene')||'room')
  const [draft,setDraft]=useState(null),[name,setName]=useState(''),[preview,setPreview]=useState(null),[selected,setSelected]=useState({kind:'origin'})
- const [tool,setTool]=useState('translate'),[tab,setTab]=useState(['synthesis','render','jobs'].includes(query.get('tab'))?query.get('tab'):query.get('job')?'jobs':'object'),[error,setError]=useState(''),[message,setMessage]=useState(''),[saving,setSaving]=useState(false),[dirty,setDirty]=useState(false)
- const [loginOpen,setLoginOpen]=useState(false),[loginBusy,setLoginBusy]=useState(false),[loginError,setLoginError]=useState('');const loginDialog=useRef(null)
+ const [tool,setTool]=useState('translate'),[tab,setTab]=useState(['synthesis','render','jobs'].includes(query.get('tab'))?query.get('tab'):query.get('job')?'jobs':'object')
+ const [error,setError]=useState(''),[message,setMessage]=useState(''),[saving,setSaving]=useState(false),[dirty,setDirty]=useState(false)
  const catalogRef=useRef(null),revision=useRef(0),loaded=useRef(''),uploadInput=useRef(null)
- useEffect(()=>{const open=()=>setLoginOpen(true);window.addEventListener('editor-login-required',open);return()=>window.removeEventListener('editor-login-required',open)},[])
- useEffect(()=>{if(loginOpen)loginDialog.current?.showModal();else loginDialog.current?.close()},[loginOpen])
- async function login(event){event.preventDefault();setLoginBusy(true);setLoginError('');const values=new FormData(event.currentTarget);try{await api('/api/login','POST',{username:values.get('username'),password:values.get('password')});setLoginOpen(false);setError('');setMessage('已登录，可直接开始作业');if(!catalog||!draft)await loadInitial()}catch(e){setLoginError(e.message)}finally{setLoginBusy(false)}}
+
+ useEffect(()=>{if(!message)return;const t=setTimeout(()=>setMessage(''),4000);return()=>clearTimeout(t)},[message])
+
  const panels=useOriginalPanels({api,prefix,project,scene:scenes.find(s=>s.id===id),draft,dirty,save,notify:setMessage,fail:setError,setTab,revision:revision.current})
- async function loadInitial(){try{const [c,s]=await Promise.all([api(prefix+'/scene-editor/catalog'),api(prefix+'/scenes')]);setCatalog(c);catalogRef.current=c;setScenes(s)}catch(e){setError(e.message)}}
+
+ async function loadInitial(){
+  try{
+   const auth=await api('/api/auth')
+   if(auth.require_login!==false&&!auth.user){redirectToLogin();return}
+   const [c,s]=await Promise.all([api(prefix+'/scene-editor/catalog'),api(prefix+'/scenes')])
+   setCatalog(c);catalogRef.current=c;setScenes(s)
+  }catch(e){setError(e.message)}
+ }
  useEffect(()=>{loadInitial()},[])
- useEffect(()=>{if(!catalog||!scenes.length||loaded.current===id)return;const scene=scenes.find(s=>s.id===id)||scenes[0];setId(scene.id);loaded.current=scene.id;setName(scene.name);const raw=scene.config.editor_scene||preset(catalog,scene.config.scene_type==='indoor'?'房间火灾':'林区火灾');revision.current=raw.revision||0;setDraft(raw);setDirty(false);setSelected({kind:'origin'})},[catalog,scenes,id])
+
+ useEffect(()=>{
+  if(!catalog||!scenes.length||loaded.current===id)return
+  const scene=scenes.find(s=>s.id===id)||scenes[0]
+  setId(scene.id);loaded.current=scene.id;setName(scene.name)
+  const raw=scene.config.editor_scene||preset(catalog,scene.config.scene_type==='indoor'?'房间火灾':'林区火灾')
+  revision.current=raw.revision||0;setDraft(raw);setDirty(false);setSelected({kind:'origin'})
+ },[catalog,scenes,id])
+
  const edit=patch=>{setDraft(d=>({...d,...patch}));setDirty(true);setMessage('')}
  const layoutKey=draft?JSON.stringify({...draft,viewpoints:panels.viewpoints}):''
- useEffect(()=>{if(!layoutKey)return;const controller=new AbortController();const timer=setTimeout(()=>{fetch(prefix+'/scene-editor/preview',{method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/json'},body:layoutKey,signal:controller.signal}).then(async r=>{const v=await r.json();if(!r.ok)throw new Error(v.detail);return v}).then(v=>{setPreview(v)}).catch(e=>{if(e.name!=='AbortError')setError(e.message)})},250);return()=>{clearTimeout(timer);controller.abort()}},[layoutKey])
+ useEffect(()=>{
+  if(!layoutKey)return
+  const controller=new AbortController()
+  const timer=setTimeout(()=>{
+   fetch(prefix+'/scene-editor/preview',{method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/json'},body:layoutKey,signal:controller.signal})
+    .then(async r=>{if(r.status===401){redirectToLogin();return null}const v=await r.json();if(!r.ok)throw new Error(v.detail);return v})
+    .then(v=>{if(v)setPreview(v)})
+    .catch(e=>{if(e.name!=='AbortError')setError(e.message)})
+  },250)
+  return()=>{clearTimeout(timer);controller.abort()}
+ },[layoutKey])
+
  useEffect(()=>{const warn=e=>{if(dirty){e.preventDefault();e.returnValue=''}};window.addEventListener('beforeunload',warn);return()=>window.removeEventListener('beforeunload',warn)},[dirty])
- async function save(){if(!draft||saving)return;setSaving(true);setError('');try{const row=await api(prefix+'/scenes/'+encodeURIComponent(id),'PUT',{name,editor_scene:{...draft,viewpoints:panels.viewpoints},expected_revision:revision.current});revision.current=row.config.editor_scene.revision;setDraft(row.config.editor_scene);setScenes(s=>s.map(x=>x.id===id?row:x));setDirty(false);setMessage('已保存，第'+revision.current+'版；FDS与Blender共用这份场景');return row}catch(e){setError(e.message)}finally{setSaving(false)}}
- const back=async()=>{if(dirty&&!await save())return;const url=new URL('/',location.origin);url.searchParams.set('scene',id);url.searchParams.set('project',project);url.hash='simulation';if(window.parent!==window)window.parent.location.assign(url.href);else location.assign(url.href)}
- const loginModal=<dialog ref={loginDialog} className="editor-login" onCancel={()=>setLoginOpen(false)} aria-labelledby="editor-login-title"><form onSubmit={login}><h2 id="editor-login-title">登录工作区</h2><label>用户名<input name="username" autoComplete="username" required/></label><label>密码<input name="password" type="password" autoComplete="current-password" required/></label>{loginError&&<p role="alert">{loginError}</p>}<div><button type="button" className="be-btn" onClick={()=>setLoginOpen(false)}>取消</button><button className="be-btn primary" disabled={loginBusy}>{loginBusy?'登录中…':'登录'}</button></div></form></dialog>
- if(!catalog||!draft)return <div className="editor-loading">{loginModal}<h1>三维场景编辑</h1><p>{error||'正在载入模型库和场景…'}</p><button onClick={()=>location.reload()}>重新载入</button></div>
+
+ async function save(){
+  if(!draft||saving)return
+  setSaving(true);setError('')
+  try{
+   const row=await api(prefix+'/scenes/'+encodeURIComponent(id),'PUT',{name,editor_scene:{...draft,viewpoints:panels.viewpoints},expected_revision:revision.current})
+   revision.current=row.config.editor_scene.revision;setDraft(row.config.editor_scene)
+   setScenes(s=>s.map(x=>x.id===id?row:x));setDirty(false);setMessage('已保存 v'+revision.current)
+   return row
+  }catch(e){setError(e.message)}finally{setSaving(false)}
+ }
+
+ const back=async()=>{
+  if(dirty&&!await save())return
+  const url=new URL('/',location.origin)
+  url.searchParams.set('scene',id);url.searchParams.set('project',project);url.hash='simulation'
+  if(window.parent!==window)window.parent.location.assign(url.href);else location.assign(url.href)
+ }
+
+ if(!catalog||!draft){
+  return <div className="editor-loading"><h1>3D 场景编辑器</h1><p>{error||'正在载入场景与 3D 资产…'}</p>{error&&<button className="be-btn" onClick={()=>location.reload()}>重试</button>}</div>
+ }
+
  const shell=catalog.shells[draft.scenario],items=draft.placements||[],assets=[...(catalog.assets||[]),...(catalog.uploads||[])]
  const live=liveLayout(shell,{structures:draft.structures,domain:draft.domain,origin:draft.origin})
  function add(asset,point){const value=point?placeAssetAt(live,items,asset,catalog.max_placements,point.x,point.y):placeAsset(live,items,asset,catalog.max_placements);if(value.error)return value.error;edit({placements:[...items,value.item]});setSelected({kind:'piece',index:items.length});return ''}
  function duplicate(index){const row=items[index];return add({...assetRecord(assets,row),fuel_type:row.fuel_type,size:row.size})}
  async function upload(file){const body=new FormData();body.append('file',file);const asset=await api(prefix+'/scene-assets','POST',body);setCatalog(c=>({...c,uploads:[asset,...(c.uploads||[]).filter(a=>a.asset_id!==asset.asset_id)]}));return asset}
- async function createTemplate(templateId){if(!templateId)return;try{if(dirty&&!await save())return;const row=await api(prefix+'/scene-editor/templates/'+encodeURIComponent(templateId),'POST');setScenes(rows=>[...rows,row]);loaded.current='';setId(row.id);setMessage('已创建独立模板场景，可继续编辑；原有场景已保留')}catch(e){setError(e.message)}}
- const header=<div className="embedded-heading"><button className="be-btn" onClick={back}><ArrowLeft size={14}/>仿真与合成</button><select value={id} aria-label="编辑场景" onChange={async e=>{const value=e.target.value;if(dirty&&!await save())return;loaded.current='';setId(value)}}>{scenes.map(s=><option key={s.id} value={s.id}>{s.name}</option>)}</select><select aria-label="从模板新建场景" value="" onChange={e=>createTemplate(e.target.value)}><option value="">＋从模板新建</option>{(catalog.templates||[]).map(t=><option key={t.id} value={t.id}>{t.name}</option>)}</select><input aria-label="场景名称" value={name} onChange={e=>{setName(e.target.value);setDirty(true)}}/><span>{dirty?'未保存':'第'+revision.current+'版'}</span></div>
- const end=<><button className="be-btn" onClick={save} disabled={saving}><Save size={14}/>{saving?'保存中':'保存场景'}</button><button className="be-btn" onClick={()=>setTab('render')}>渲染设置</button><button className="be-btn primary" disabled={saving||panels.submitting} onClick={panels.submit}><Play size={14}/>{panels.submitting?'提交中…':'开始作业'}</button><button className="be-btn" onClick={()=>setTab('jobs')}>作业与结果</button></>
- const contract=<div className="scene-contract"><h3>执行链路</h3><p>同一份已保存场景版本，通过主平台任务队列执行；在“渲染”选择引擎、天气、机位和帧数。</p><p>原版Blender/Mantaflow：每个天气烘焙一次火焰 → 多机位逐帧RGB与掩码 → 噪声/模糊/光照派生图 → 每组MP4。湿度、气体域、预热、涡度、燃烧及采样沿用原版。</p><p>FDS路线：结构与燃料盒 → FDS温度/烟炱/HRRPUV三维场 → OpenVDB → Blender固定机位逐时刻渲染 → 每组MP4及同一批候选帧，不再二次渲染送审帧。</p><p>“作业”点组合查看帧、掩码与视频 → 选帧送审 → 主平台标注与质检 → 人工审核 → DVC版本与导出。生成式SD增强在主平台数据合成链路中运行。</p><p>原版烘焙数＝重复次数×天气数；原图数＝烘焙数×机位数×帧数。MP4编码在渲染后执行。界面显示真实完成帧；FDS视频重跑可复用已完成帧，执行器失联会明确提示。</p><p>Mantaflow是原版视觉模拟，不标为FDS。FDS使用网格对齐包围盒、等效燃料；当前不提供已标定湿度/雨雪热解模型，超出支持的组合明确拒绝。内置简模与缺失模型燃料盒均有标记。</p></div>
- return <div className="editor-shell" onClickCapture={e=>{if(e.target.closest('a[href="#/library"]')){e.preventDefault();uploadInput.current?.click()}}}><input type="file" ref={uploadInput} accept=".glb" hidden onChange={async e=>{const file=e.target.files?.[0];if(!file)return;try{const asset=await upload(file);setMessage('模型已上传，可从“我的上传”分组加入场景')}catch(error){setError(error.message)}e.target.value=''}}/><div className="embedded-alert" role="status">{error?<span className="editor-error">{error}。保存/提交失败时不会替换已有场景。</span>:message||'编辑场景后保存；用主平台账户，无需另行登录。'}{error&&error.includes('登录')&&<button onClick={()=>setLoginOpen(true)}>登录后继续</button>}</div>{loginModal}<SceneWorkstation scenario={draft.scenario} scenarios={catalog.scenarios} shell={shell} items={items} assets={assets} fuels={catalog.fuels} selected={selected} tool={tool} domainCap={catalog.domain_cap_m} maxPlacements={catalog.max_placements} originFuel={draft.origin_fuel} originOverride={draft.origin} cameraOverrides={draft.cameras} gasOverride={draft.gas_domain} preview={preview} viewpoints={panels.viewpoints} header={header} headerEnd={end}
- lights={draft.lights} automaticLights={preview?.automatic_lights||[]} maxLights={catalog.max_lights} gasLimits={catalog.gas_limits} simulation={draft.simulation} onSimulation={v=>edit({simulation:v})} structures={draft.structures} domainOverride={draft.domain} maxStructures={catalog.max_structures}
- tabs={[...panels.tabs,{id:'pipeline',label:'执行链路',icon:FolderOpen,content:contract}]} activeTab={tab} onTab={setTab}
- onApplyPreset={value=>{edit({...preset(catalog,value),revision:revision.current});setSelected({kind:'origin'})}} onStructures={v=>edit({structures:v})} onDomain={v=>edit({domain:v})} onOriginFuel={v=>edit({origin_fuel:v})} onOrigin={v=>edit({origin:v})} onCameras={v=>edit({cameras:v})} onGas={v=>edit({gas_domain:v})} onLights={v=>edit({lights:v})} onTool={setTool} onSelect={setSelected} onCommit={(index,patch)=>edit({placements:items.map((v,i)=>i===index?{...v,...patch}:v)})} onAdd={add} onRemove={index=>{edit({placements:items.filter((_,i)=>i!==index)});setSelected(null)}} onDuplicate={duplicate} onUpload={upload} onRestore={()=>edit({placements:defaultPlacements(catalog,draft.scenario)})} onSave={save}/></div>
+ async function createTemplate(templateId){if(!templateId)return;try{if(dirty&&!await save())return;const row=await api(prefix+'/scene-editor/templates/'+encodeURIComponent(templateId),'POST');setScenes(rows=>[...rows,row]);loaded.current='';setId(row.id);setMessage('已从模板新建场景')}catch(e){setError(e.message)}}
+
+ const header=<div className="embedded-heading"><button className="be-btn" onClick={back}><ArrowLeft size={14}/>返回工作台</button><select value={id} aria-label="编辑场景" onChange={async e=>{const value=e.target.value;if(dirty&&!await save())return;loaded.current='';setId(value)}}>{scenes.map(s=><option key={s.id} value={s.id}>{s.name}</option>)}</select><select aria-label="从模板新建" value="" onChange={e=>createTemplate(e.target.value)}><option value="">＋模板</option>{(catalog.templates||[]).map(t=><option key={t.id} value={t.id}>{t.name}</option>)}</select><input aria-label="场景名称" value={name} onChange={e=>{setName(e.target.value);setDirty(true)}}/><span className="version-pill">{dirty?'未保存':'v'+revision.current}</span></div>
+ const end=<><button className="be-btn" onClick={save} disabled={saving}><Save size={14}/>{saving?'保存中':'保存'}</button><button className="be-btn" onClick={()=>setTab('render')}>渲染</button><button className="be-btn primary" disabled={saving||panels.submitting} onClick={panels.submit}><Play size={14}/>{panels.submitting?'提交中…':'开始仿真'}</button><button className="be-btn" onClick={()=>setTab('jobs')}>作业</button></>
+
+ return <div className="editor-shell" onClickCapture={e=>{if(e.target.closest('a[href="#/library"]')){e.preventDefault();uploadInput.current?.click()}}}>
+  <input type="file" ref={uploadInput} accept=".glb" hidden onChange={async e=>{const file=e.target.files?.[0];if(!file)return;try{await upload(file);setMessage('模型已上传至“我的上传”')}catch(err){setError(err.message)}e.target.value=''}}/>
+  {(error||message)&&<div className={`embedded-alert ${error?'is-error':''}`} role="status"><span>{error||message}</span><button className="alert-close" onClick={()=>{setError('');setMessage('')}}>×</button></div>}
+  <SceneWorkstation scenario={draft.scenario} scenarios={catalog.scenarios} shell={shell} items={items} assets={assets} fuels={catalog.fuels} selected={selected} tool={tool} domainCap={catalog.domain_cap_m} maxPlacements={catalog.max_placements} originFuel={draft.origin_fuel} originOverride={draft.origin} cameraOverrides={draft.cameras} gasOverride={draft.gas_domain} preview={preview} viewpoints={panels.viewpoints} header={header} headerEnd={end}
+   lights={draft.lights} automaticLights={preview?.automatic_lights||[]} maxLights={catalog.max_lights} gasLimits={catalog.gas_limits} simulation={draft.simulation} onSimulation={v=>edit({simulation:v})} structures={draft.structures} domainOverride={draft.domain} maxStructures={catalog.max_structures}
+   tabs={panels.tabs} activeTab={tab} onTab={setTab}
+   onApplyPreset={value=>{edit({...preset(catalog,value),revision:revision.current});setSelected({kind:'origin'})}} onStructures={v=>edit({structures:v})} onDomain={v=>edit({domain:v})} onOriginFuel={v=>edit({origin_fuel:v})} onOrigin={v=>edit({origin:v})} onCameras={v=>edit({cameras:v})} onGas={v=>edit({gas_domain:v})} onLights={v=>edit({lights:v})} onTool={setTool} onSelect={setSelected} onCommit={(index,patch)=>edit({placements:items.map((v,i)=>i===index?{...v,...patch}:v)})} onAdd={add} onRemove={index=>{edit({placements:items.filter((_,i)=>i!==index)});setSelected(null)}} onDuplicate={duplicate} onUpload={upload} onRestore={()=>edit({placements:defaultPlacements(catalog,draft.scenario)})} onSave={save}/>
+ </div>
 }
-createRoot(document.getElementById('root')).render(<Editor/> )
-
-
-
-
+createRoot(document.getElementById('root')).render(<Editor/>)

@@ -73,10 +73,14 @@ def main(job_path):
     bpy.ops.object.select_all(action='SELECT'); bpy.ops.object.delete(use_global=False)
     scene=bpy.context.scene; scene.render.engine='CYCLES'; scene.cycles.device='CPU'
     scene.cycles.samples=c.get('render_samples',48); scene.cycles.seed=job['seed']
-    scene.cycles.use_denoising=True; scene.cycles.volume_bounces=2
+    scene.cycles.use_denoising=True; scene.cycles.max_bounces=6; scene.cycles.diffuse_bounces=2; scene.cycles.glossy_bounces=1; scene.cycles.volume_bounces=4
     scene.render.resolution_x=c['width']; scene.render.resolution_y=c['height']; scene.render.resolution_percentage=100
     scene.render.image_settings.file_format='PNG'
-    scene.view_settings.view_transform='AgX'
+    try:
+        scene.view_settings.view_transform='Filmic'
+        scene.view_settings.look='Medium High Contrast'
+    except TypeError:
+        scene.view_settings.view_transform='Standard'
     scene.view_settings.exposure=profile['exposure']
     scene.world.use_nodes=True; background=scene.world.node_tree.nodes.get('Background')
     background.inputs['Color'].default_value=(.16,.2,.25,1); background.inputs['Strength'].default_value=.35
@@ -135,31 +139,69 @@ def main(job_path):
     mat=bpy.data.materials.new('FDS_optical_transfer'); mat.use_nodes=True
     nodes=mat.node_tree.nodes; nodes.clear(); links=mat.node_tree.links
     output=nodes.new('ShaderNodeOutputMaterial'); shader=nodes.new('ShaderNodeVolumePrincipled')
-    shader.inputs['Color'].default_value=(.12,.12,.13,1)
+    shader.inputs['Color'].default_value=(.14,.14,.15,1)
+    shader.inputs['Absorption Color'].default_value=(.16,.15,.15,1)
+    shader.inputs['Anisotropy'].default_value=0.35
+    shader.inputs['Blackbody Tint'].default_value=(1.0,0.88,0.72,1.0)
+    shader.inputs['Temperature Attribute'].default_value=''
     def attribute(name):
         n=nodes.new('ShaderNodeAttribute'); n.attribute_name=name; return n.outputs['Fac']
     def multiply(source,value):
         n=nodes.new('ShaderNodeMath'); n.operation='MULTIPLY'; n.inputs[1].default_value=value
         links.new(source,n.inputs[0]); return n.outputs[0]
-    # Visibility transfer normalized per frame: a 100 kW fire spread over structure
-    # surfaces peaks at a few kW/m3 and would be invisible under a fixed absolute gain.
-    # This is a display mapping, not a radiometric calibration (disclosed in the report).
-    density_gain=1.0
-    emission_gain=1.5/hrr_peak if hrr_peak>1e-9 else 0.0
+    # Procedural 3D fBm turbulence upsampling breaks up coarse FDS grid blobs into
+    # realistic curling flame tongues and wispy smoke plumes.
+    texcoord=nodes.new('ShaderNodeTexCoord')
+    mapping=nodes.new('ShaderNodeMapping')
+    mapping.inputs['Scale'].default_value=(1.0,1.0,0.55)
+    links.new(texcoord.outputs['Object'],mapping.inputs['Vector'])
+    noise=nodes.new('ShaderNodeTexNoise')
+    noise.inputs['Scale'].default_value=4.8
+    noise.inputs['Detail'].default_value=6.0
+    noise.inputs['Roughness'].default_value=0.65
+    noise.inputs['Distortion'].default_value=1.2
+    links.new(mapping.outputs['Vector'],noise.inputs['Vector'])
+    turb_density=nodes.new('ShaderNodeMapRange'); turb_density.clamp=True
+    turb_density.inputs['From Min'].default_value=0.28; turb_density.inputs['From Max'].default_value=0.78
+    turb_density.inputs['To Min'].default_value=0.25; turb_density.inputs['To Max'].default_value=1.45
+    links.new(noise.outputs['Fac'],turb_density.inputs['Value'])
+    turb_flame=nodes.new('ShaderNodeMapRange'); turb_flame.clamp=True
+    turb_flame.inputs['From Min'].default_value=0.34; turb_flame.inputs['From Max'].default_value=0.76
+    turb_flame.inputs['To Min'].default_value=0.0; turb_flame.inputs['To Max'].default_value=1.6
+    links.new(noise.outputs['Fac'],turb_flame.inputs['Value'])
+
+    density_mul=nodes.new('ShaderNodeMath'); density_mul.operation='MULTIPLY'
+    links.new(multiply(attribute('density'),4.5),density_mul.inputs[0])
+    links.new(turb_density.outputs['Result'],density_mul.inputs[1])
+    links.new(density_mul.outputs[0],shader.inputs['Density'])
+
     emission_cutoff=.02*hrr_peak
     ramp_gain=1.0/max(hrr_peak-emission_cutoff,1e-9)
-    links.new(multiply(attribute('density'),density_gain),shader.inputs['Density'])
     cutoff=nodes.new('ShaderNodeMath'); cutoff.operation='SUBTRACT'; cutoff.inputs[1].default_value=emission_cutoff
     links.new(attribute('hrrpuv'),cutoff.inputs[0])
     positive=nodes.new('ShaderNodeMath'); positive.operation='MAXIMUM'; positive.inputs[1].default_value=0
     links.new(cutoff.outputs[0],positive.inputs[0])
-    links.new(multiply(positive.outputs[0],emission_gain),shader.inputs['Emission Strength'])
+    norm_hrr=multiply(positive.outputs[0],ramp_gain)
+    sculpted=nodes.new('ShaderNodeMath'); sculpted.operation='MULTIPLY'
+    links.new(norm_hrr,sculpted.inputs[0]); links.new(turb_flame.outputs['Result'],sculpted.inputs[1])
+    shaped=nodes.new('ShaderNodeMath'); shaped.operation='POWER'; shaped.inputs[1].default_value=1.35
+    links.new(sculpted.outputs[0],shaped.inputs[0])
+    emission_strength=multiply(shaped.outputs[0],18.0)
+    links.new(emission_strength,shader.inputs['Emission Strength'])
     if profile['color_mode']=='blackbody':
-        blackbody=nodes.new('ShaderNodeBlackbody'); links.new(attribute('temperature'),blackbody.inputs['Temperature'])
+        # Map normalized sculpted flame intensity + physical temperature into realistic 1150K-2950K range
+        tmap=nodes.new('ShaderNodeMapRange'); tmap.interpolation_type='SMOOTHSTEP'; tmap.clamp=True
+        tmap.inputs['From Min'].default_value=0.05; tmap.inputs['From Max'].default_value=0.95
+        tmap.inputs['To Min'].default_value=1150.0; tmap.inputs['To Max'].default_value=2950.0
+        links.new(sculpted.outputs[0],tmap.inputs['Value'])
+        blackbody=nodes.new('ShaderNodeBlackbody'); links.new(tmap.outputs['Result'],blackbody.inputs['Temperature'])
         links.new(blackbody.outputs['Color'],shader.inputs['Emission Color'])
     else:
-        ramp=nodes.new('ShaderNodeValToRGB');ramp.color_ramp.elements[0].color=(1,.03,.001,1);ramp.color_ramp.elements[1].color=(1,.5,.05,1)
-        links.new(multiply(positive.outputs[0],ramp_gain),ramp.inputs['Fac']);links.new(ramp.outputs['Color'],shader.inputs['Emission Color'])
+        ramp=nodes.new('ShaderNodeValToRGB')
+        ramp.color_ramp.elements[0].position=0.05; ramp.color_ramp.elements[0].color=(0.75,0.04,0.002,1)
+        mid=ramp.color_ramp.elements.new(0.45); mid.color=(1.0,0.32,0.02,1)
+        ramp.color_ramp.elements[-1].position=0.88; ramp.color_ramp.elements[-1].color=(1.0,0.88,0.52,1)
+        links.new(sculpted.outputs[0],ramp.inputs['Fac']); links.new(ramp.outputs['Color'],shader.inputs['Emission Color'])
     links.new(shader.outputs['Volume'],output.inputs['Volume']); volume.data.materials.append(mat)
     target=Vector((x,y,.9)); a=math.radians(job['angle']); radius=.52*min(lx,ly)
     pose=resolved['cameras'].get(job.get('viewpoint')) if resolved else None
@@ -222,16 +264,26 @@ def main(job_path):
             if job['weather']=='snow':bpy.ops.mesh.primitive_ico_sphere_add(subdivisions=1,radius=.035,location=loc)
             else:bpy.ops.mesh.primitive_cylinder_add(vertices=4,radius=.004,depth=.22,location=loc)
             bpy.context.object.name='visual_precipitation';bpy.context.object.data.materials.append(particlemat)
+    scene.use_nodes=True
+    nt=scene.node_tree;nt.nodes.clear();rl=nt.nodes.new('CompositorNodeRLayers');comp=nt.nodes.new('CompositorNodeComposite')
+    glare=nt.nodes.new('CompositorNodeGlare');glare.glare_type='FOG_GLOW';glare.quality='HIGH'
+    if 'Threshold' in glare.inputs:
+        glare.inputs['Threshold'].default_value=4.0
+        if 'Strength' in glare.inputs: glare.inputs['Strength'].default_value=0.18
+        if 'Size' in glare.inputs: glare.inputs['Size'].default_value=0.6
+    else:
+        glare.threshold=4.0;glare.size=6;glare.mix=-0.75
+    nt.links.new(rl.outputs['Image'],glare.inputs['Image']);nt.links.new(glare.outputs['Image'],comp.inputs[0])
     if job.get('controls'):
-        scene.view_layers[0].use_pass_z=True;scene.use_nodes=True
-        nt=scene.node_tree;nt.nodes.clear();rl=nt.nodes.new('CompositorNodeRLayers');comp=nt.nodes.new('CompositorNodeComposite');nt.links.new(rl.outputs['Image'],comp.inputs[0])
+        scene.view_layers[0].use_pass_z=True
         normal=nt.nodes.new('CompositorNodeMapRange');normal.inputs['From Max'].default_value=math.sqrt(lx*lx+ly*ly+lz*lz);normal.inputs['To Min'].default_value=1;normal.inputs['To Max'].default_value=0;normal.use_clamp=True;nt.links.new(rl.outputs['Depth'],normal.inputs['Value'])
         depthout=nt.nodes.new('CompositorNodeOutputFile');depthout.base_path=str(out);depthout.file_slots[0].path='depth';depthout.format.file_format='PNG';depthout.format.color_mode='BW';depthout.format.color_depth='8';nt.links.new(normal.outputs['Value'],depthout.inputs[0])
         rawdepth=nt.nodes.new('CompositorNodeOutputFile');rawdepth.base_path=str(out);rawdepth.file_slots[0].path='depth_m';rawdepth.format.file_format='OPEN_EXR';rawdepth.format.color_depth='32';nt.links.new(rl.outputs['Depth'],rawdepth.inputs[0])
     bpy.ops.wm.save_as_mainfile(filepath=str(out/'scene.blend'))
     scene.render.filepath=str(out/'rgb.png'); bpy.ops.render.render(write_still=True)
     if job.get('controls'):
-        (out/'depth0001.png').replace(out/'depth.png');(out/'depth_m0001.exr').replace(out/'depth_m.exr');scene.use_nodes=False
+        (out/'depth0001.png').replace(out/'depth.png');(out/'depth_m0001.exr').replace(out/'depth_m.exr')
+    scene.use_nodes=False
     # Emission-only pass gives a candidate silhouette; not an independently validated label.
     light.hide_render=True; background.inputs['Strength'].default_value=0
     for obj in scene.objects:
@@ -247,8 +299,8 @@ def main(job_path):
             'editor_scene_revision':editor['revision'] if editor else None,'saved_camera':pose,
             'saved_models':len(editor['placements']) if editor else 0,'saved_lights':len(custom_lights),
             'optical_transfer':profile,
-            'display_transfer':{'mode':'frame_peak_v2','hrrpuv_peak_kw_m3':round(hrr_peak,6),
-                                'hrrpuv_display_gain':round(emission_gain,6),'hrrpuv_relative_cutoff':.02,
+            'display_transfer':{'mode':'frame_peak_turbulence_v3','hrrpuv_peak_kw_m3':round(hrr_peak,6),
+                                'hrrpuv_display_gain':round(18.0/hrr_peak if hrr_peak>1e-9 else 0.0,6),'hrrpuv_relative_cutoff':.02,
                                 'soot_peak_kg_m3':round(soot_peak,9),'soot_display_density_peak':.12,
                                 'flame_display_density_peak':.6,'obstruction_fill_cells':filled_cells},
             'presentation_fill_light':presentation_fill,

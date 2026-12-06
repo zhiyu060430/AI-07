@@ -6,16 +6,32 @@ from fire_modeling.editor_contract import upstream,normalize_scene
 from fire_modeling.io import read_json,write_json
 
 
+REPO_LIB = Path(__file__).resolve().parents[1] / 'assets/scene-assets/library'
+
+
+def _builtin_file(root: Path, asset_id: str) -> Path:
+    for base in (root / 'assets/scene-assets/library', REPO_LIB, root / 'artifacts/scene-assets/library'):
+        candidate = base / f'{asset_id}.glb'
+        if candidate.is_file():
+            return candidate
+    return REPO_LIB / f'{asset_id}.glb'
+
+
 def catalog(root,project):
     from fire_modeling.scene_templates import template_catalog
     p=upstream();data=p.catalog_extras();data['templates']=template_catalog()
+    manifest_path = root / 'assets/scene-assets/library/manifest.json'
+    manifest = read_json(manifest_path).get('assets', {}) if manifest_path.is_file() else {}
     for row in data['assets']:
-        file=root/'artifacts/scene-assets/library'/f"{row['asset_id']}.glb"
+        file=_builtin_file(root, row['asset_id'])
         row['url']=f"/api/projects/{project}/scene-assets/builtin/{row['asset_id']}.glb" if file.is_file() else None
-        row['representation']='内置简模' if file.is_file() else '燃料盒（原模型未安装）'
         if file.is_file():
-            row['label']+=' · 简模';row['source']='AI-07程序生成';row['license']='项目自建几何';row['note']='本项目内置简模，非原第三方资产文件'
-        else:row['label']+=' · 燃料盒'
+            meta = manifest.get(row['asset_id'], {})
+            row['representation']='CC0 3D 模型'
+            row['source']=meta.get('source') or row.get('source') or 'CC0 开源模型'
+            row['license']=meta.get('license') or 'CC0'
+        else:
+            row['representation']='燃料盒（模型未安装）'
     data.update(scenarios=list(data['shells']),viewpoints=['侧视','俯视','第一人称'])
     return data
 
@@ -54,7 +70,7 @@ def asset_file(root,project,kind,filename):
     if kind=='builtin':
         if not re.fullmatch(r'[A-Za-z0-9_-]+\.glb',filename):raise ValueError('模型路径不合法')
         if filename[:-4] not in upstream().PRESETS:raise ValueError('未知模型')
-        return root/'artifacts/scene-assets/library'/filename
+        return _builtin_file(root, filename[:-4])
     if kind!='upload' or not re.fullmatch(r'[0-9a-f]{16}\.glb',filename):raise ValueError('上传模型路径不合法')
     if 'upload:'+filename[:-4] not in {a['asset_id'] for a in uploads(root,project)}:raise ValueError('该模型不属于项目')
     return root/'artifacts/scene-assets/uploads'/filename

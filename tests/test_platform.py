@@ -78,9 +78,13 @@ def test_scene_editor_save_preview_revision_and_auth(client):
     from fire_modeling.editor_contract import upstream
     p=upstream();raw={'scenario':'房间火灾','origin_fuel':'木材','placements':p.catalog_extras()['defaults']['房间火灾'],'viewpoints':['侧视']}
     endpoint='/api/projects/ai07/scenes/room'
-    assert client.get('/api/projects/ai07/scene-editor/catalog').status_code==200
+    assert client.get('/api/projects/ai07/scene-editor/catalog').status_code==401
     assert client.put(endpoint,json={'editor_scene':raw,'expected_revision':0}).status_code==401
     login(client)
+    cat=client.get('/api/projects/ai07/scene-editor/catalog')
+    assert cat.status_code==200
+    assert len(cat.json()['assets'])>=161
+    assert all(a['url'] for a in cat.json()['assets'])
     response=client.put(endpoint,json={'editor_scene':raw,'expected_revision':0})
     assert response.status_code==200,response.text
     config=response.json()['config'];assert config['editor_scene']['revision']==1
@@ -125,16 +129,19 @@ def payload():return {'name':'Preview contract','config':SceneConfig(width=64,he
 
 def test_guest_catalog_has_real_file_backing(client):
     assert client.get('/api/auth').json()['setup_required']
+    assert client.get('/api/auth').json()['require_login'] is True
+    assert client.get('/api/projects/ai07/overview').status_code==401
+    assert client.post('/api/projects/ai07/jobs',json=payload()).status_code==401
+    login(client)
     overview=client.get('/api/projects/ai07/overview').json()
     assert overview['samples']==2 and overview['approved']==0 and overview['real']==0
     s=sample(client); assert client.get(s['url']).content.startswith(b'\x89PNG')
     assert client.get(s['mask_url']).status_code==200
-    assert client.post('/api/projects/ai07/jobs',json=payload()).status_code==401
 
 def test_setup_and_session_lifecycle(client):
     login(client)
     assert client.post('/api/setup',json={}).status_code==409
-    assert client.get('/api/auth').json()['user']['role']=='architect'
+    assert client.get('/api/auth').json()['user']['role']=='admin'
     assert client.post('/api/logout').status_code==200
     assert client.get('/api/auth').json()['user'] is None
     assert client.post('/api/login',json={'username':'manager','password':'wrong-password'}).status_code==401
@@ -148,14 +155,15 @@ def test_setup_validation_and_cross_origin_block(client):
 def test_roles_and_project_isolation(client):
     login(client)
     p=client.post('/api/projects',json={'name':'Private research'}).json()['id']
-    assert client.post('/api/projects/ai07/users',json={'username':'developer','password':'developer-test-only','role':'developer'}).status_code==200
+    assert client.post('/api/projects/ai07/users',json={'username':'reviewer1','password':'reviewer-test-only','role':'reviewer'}).status_code==200
     assert len(client.get('/api/projects/ai07/users').json())==2
-    assert client.post('/api/projects/ai07/users',json={'username':'developer','password':'developer-test-only','role':'developer'}).status_code==400
-    client.post('/api/logout');client.post('/api/login',json={'username':'developer','password':'developer-test-only'})
+    assert client.post('/api/projects/ai07/users',json={'username':'reviewer1','password':'reviewer-test-only','role':'reviewer'}).status_code==400
+    client.post('/api/logout');client.post('/api/login',json={'username':'reviewer1','password':'reviewer-test-only'})
     assert client.get(f'/api/projects/{p}/overview').status_code==403
     assert client.post('/api/projects',json={'name':'forbidden'}).status_code==403
+    assert client.post('/api/projects/ai07/jobs',json=payload()).status_code==403
     s=sample(client)
-    assert client.post(f'/api/runs/{s["run_id"]}/review',json={'sample_id':s['sample_id'],'decision':'approved'}).status_code==403
+    assert client.post(f'/api/runs/{s["run_id"]}/review',json={'sample_id':s['sample_id'],'decision':'approved'}).status_code==200
     assert client.post('/api/settings/label-studio',json={}).status_code==403
 
 def test_scene_validation_and_persistence(client):
@@ -402,6 +410,7 @@ def test_import_coco_from_link_supports_yolo_archives(client,monkeypatch):
     assert boxes_by_id=={'1':1,'2':1,'3':0}
 
 def test_evidence_is_honest_and_document_allowlist(client):
+    login(client)
     response=client.get('/api/projects/ai07/engineering');assert response.status_code==200
     assert all(c['status']!='已通过' for c in response.json()['criteria'])
     assert client.get('/api/documents',params={'path':'SRS.md'}).status_code==200
@@ -449,12 +458,13 @@ def simulation_payload():
 
 def test_simulation_input_and_resource_boundary(client):
     p=simulation_payload()
+    assert client.post('/api/projects/ai07/simulations',json=p).status_code==401
+    login(client)
     assert client.post('/api/projects/ai07/simulations/preview-input',json={}).status_code==400
     assert client.get('/api/simulation-engines').json()['engine']=='fds'
     preview=client.post('/api/projects/ai07/simulations/preview-input',json=p)
     assert preview.status_code==200 and "QUANTITY='TEMPERATURE'" in preview.json()['content']
     assert client.get('/api/projects/ai07/simulations').json()==[]
-    assert client.post('/api/projects/ai07/simulations',json=p).status_code==401
     p['config']['cell_size_m']=.05
     assert client.post('/api/projects/ai07/simulations/preview-input',json=p).status_code==400
     p=simulation_payload();p['config']['scene_id']='../../escape'
@@ -508,6 +518,7 @@ def test_simulation_worker_uses_only_fds_stage(tmp_path,monkeypatch):
 
 
 def test_firephantom_jump_reports_offline_and_never_proxies_arbitrary_url(client,monkeypatch):
+    login(client)
     monkeypatch.setattr(web,'firephantom_status',lambda:{'available':False})
     assert client.get('/api/integrations/firephantom').json()=={'available':False}
     assert client.get('/api/integrations/firephantom/open',follow_redirects=False).status_code==503
@@ -680,15 +691,16 @@ def test_fds_weather_batch_freezes_independent_physical_conditions(client,monkey
 
 
 def test_register_self_service_contract(client):
-    response=client.post('/api/register',json={'username':'self_tester','password':'password-123456','role':'tester'})
-    assert response.status_code==200 and response.json()['role']=='tester'
-    assert client.get('/api/auth').json()['user']['username']=='self_tester'
+    response=client.post('/api/register',json={'username':'self_reviewer','password':'password-123456','role':'reviewer'})
+    assert response.status_code==200 and response.json()['role']=='reviewer'
+    assert client.get('/api/auth').json()['user']['username']=='self_reviewer'
     assert client.get('/api/projects').json()[0]['id']=='ai07'
-    assert client.post('/api/register',json={'username':'self_tester','password':'password-123456'}).status_code==409
-    assert client.post('/api/register',json={'username':'self_tester2','password':'password-123456','role':'root'}).status_code==400
-    assert client.post('/api/register',json={'username':'self_tester3','password':'short'}).status_code==400
+    assert client.post('/api/register',json={'username':'self_reviewer','password':'password-123456'}).status_code==409
+    assert client.post('/api/register',json={'username':'self_reviewer2','password':'password-123456','role':'root'}).status_code==400
+    assert client.post('/api/register',json={'username':'self_reviewer3','password':'short'}).status_code==400
     assert client.post('/api/register',json={'username':'bad name!','password':'password-123456'}).status_code==400
-    assert client.post('/api/register',json={'username':'self_default','password':'password-123456'}).json()['role']=='tester'
+    assert client.post('/api/register',json={'username':'self_default','password':'password-123456'}).json()['role']=='researcher'
+    assert client.post('/api/register',json={'username':'no_admin_self','password':'password-123456','role':'admin'}).json()['role']=='researcher'
 
 
 def test_review_timing_contract(client):
