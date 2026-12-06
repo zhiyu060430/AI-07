@@ -195,7 +195,7 @@ def main():
     elif a.stage == "video":
         from .video import render_video
 
-        render_video(config, root)
+        render_video(config, root, encode_mp4=False)
     elif a.stage == "render":
         run_pipeline(
             config,

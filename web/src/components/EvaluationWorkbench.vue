@@ -260,14 +260,14 @@ const detBlocked=computed(()=>{
    <div v-if="timing.scratch" class="timing-row"><span class="timing-mode">从零手画</span><strong>{{timing.scratch.mean_active_s_per_sample}} 秒/张</strong><small>{{timing.scratch.count}} 张 · 合计 {{Math.round(timing.scratch.total_active_s/60)}} 分钟</small></div>
    <div v-if="timing.candidate" class="timing-row"><span class="timing-mode">修订自动候选框</span><strong>{{timing.candidate.mean_active_s_per_sample}} 秒/张</strong><small>{{timing.candidate.count}} 张 · 合计 {{Math.round(timing.candidate.total_active_s/60)}} 分钟</small></div>
   </div>
-  <p class="context-note">两组需同样细心地核对；秒数来自真实操作记录（超15秒不动自动暂停），改不了。</p>
+  <p class="context-note">记录每次标注审核的实际有效操作时长（超过 15 秒无操作自动暂停）。</p>
  </section>
  <div class="tabs" role="group" aria-label="评价类型"><button v-for="t in tabs" :key="t.id" :aria-pressed="tab===t.id" :class="{active:tab===t.id}" @click="selectTab(t.id)"><span class="tab-q">{{t.q}}</span></button></div>
  <div class="evaluation-layout" :class="{'distribution-layout':tab==='distribution'}">
   <section class="form-panel">
    <template v-if="tab==='distribution'">
-    <h2>实验 1 FID 对比</h2>
-    <p class="plain-note">用人工审核后的有火图，分别比较整图和火焰区域。</p>
+    <h2>图像分布 FID 对比</h2>
+    <p class="plain-note">对比真实与合成有火图在整图与火焰局部的特征分布差异。</p>
     <form class="stacked-form" @submit.prevent="submit">
      <label v-if="hasRealInput">真实数据
       <select v-model="realInputId" required>
@@ -333,7 +333,7 @@ const detBlocked=computed(()=>{
      <p v-if="realSplits" class="context-note">训练 {{realSplits.train}} 张 · 开发验证 {{realSplits.val}} 张 · 独立测试 {{realSplits.test}} 张</p>
      <label>合成数据版本<select v-model="syntheticVersion" required><option disabled value="">选择合成数据版本</option><option v-for="v in syntheticVersions" :key="v.id" :value="v.id">{{v.name}} · {{v.result.count}}张</option></select></label>
      <label>B 组合成样本<select v-model="syntheticSelection"><option v-for="(label,key) in syntheticModes" :key="key" :value="key">{{label}}</option></select></label>
-     <label>评分数据<select v-model="evaluationSplit"><option value="val" :disabled="realSplits?.val===0">开发验证集</option><option value="test" :disabled="realSplits?.test===0">独立测试集（AT-08）</option></select></label>
+     <label>评分数据<select v-model="evaluationSplit"><option value="val" :disabled="realSplits?.val===0">开发验证集</option><option value="test" :disabled="realSplits?.test===0">独立测试集</option></select></label>
      <p v-if="evaluationSplit==='test'" class="context-note">请使用已冻结的真实版本与已确定的训练设置。测试事件需与训练、开发验证事件分开。</p>
      <details class="adv"><summary>计算设置</summary>
       <label>初始权重<select v-model="weights" required><option v-for="w in caps.weights" :key="w" :value="w">{{w}}</option></select></label>
@@ -457,7 +457,15 @@ const detBlocked=computed(()=>{
    </div>
    <template v-else>
     <p v-if="!results.length" class="empty-inline">暂无物理误差结果。</p>
-    <article v-for="e in currentResults" :key="e.id" class="experiment-record"><p class="quiet-label">{{time(e.created)}}</p><p v-for="(v,k) in e.result" :key="k">{{k}}：{{v}}</p></article>
+    <article v-for="e in currentResults" :key="e.id" class="experiment-record">
+     <p class="quiet-label">{{time(e.created)}}</p>
+     <dl class="result-inputs">
+      <template v-for="(v,k) in e.result" :key="k">
+       <dt>{{({mae:'平均绝对误差',rmse:'均方根误差',relative_error:'相对误差',peak_hrr_error:'峰值热释放误差',temperature_error:'温度误差',status:'状态'} as Record<string,string>)[String(k)]||k}}</dt>
+       <dd>{{typeof v==='number'?v.toFixed(4):typeof v==='object'&&v!==null?JSON.stringify(v):v}}</dd>
+      </template>
+     </dl>
+    </article>
    </template>
    <nav v-if="resultPages.length>1" class="result-pagination" aria-label="结果分页">
     <button type="button" class="secondary small" :disabled="resultPage===1" @click="changeResultPage(-1)">上一页</button>
@@ -469,7 +477,7 @@ const detBlocked=computed(()=>{
 </template>
 <style scoped>
 .fid-comparison summary{cursor:pointer}.fid-comparison .stacked-form{margin-top:12px}.fid-delta{font-variant-numeric:tabular-nums;font-weight:600}
-.reference-pair{display:grid;grid-template-columns:1fr 1fr;gap:16px;margin-top:20px}.reference-pair h3{font-size:13px}.reference-pair img{width:90px;height:80px;object-fit:contain;background:var(--soft);margin:4px}.experiment-record details{font-size:12px;color:var(--muted)}@media(max-width:650px){.reference-pair{grid-template-columns:1fr}}
+.reference-pair{display:grid;grid-template-columns:1fr 1fr;gap:16px;margin-top:20px}.reference-pair h3{font-size:13px;margin-bottom:8px}.reference-pair img{width:84px;height:72px;object-fit:cover;border-radius:6px;background:var(--soft);margin:0 6px 6px 0}.experiment-record details{font-size:12px;color:var(--muted)}@media(max-width:650px){.reference-pair{grid-template-columns:1fr}}
 .eval-intro{background:var(--surface);border-radius:12px;padding:24px 26px;margin-bottom:22px;box-shadow:var(--card-shadow)}
 .eval-intro h2{font-size:21px;margin-bottom:8px}
 .eval-intro p{max-width:88ch;font-size:13.5px}
@@ -525,7 +533,7 @@ const detBlocked=computed(()=>{
 .evaluation-layout{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.1fr);gap:30px;align-items:stretch}
 @media(min-width:951px){
  .distribution-layout>.result-side{display:flex;flex-direction:column}
- .distribution-results{flex:1;min-height:0;contain:size;overflow:auto;scrollbar-gutter:stable;padding-right:8px}
+ .distribution-results{flex:1;min-height:260px;max-height:78vh;overflow:auto;scrollbar-gutter:stable;padding-right:8px}
 }
 @media(max-width:950px){.evaluation-layout{grid-template-columns:1fr}.tabs{flex-wrap:wrap}}
 </style>

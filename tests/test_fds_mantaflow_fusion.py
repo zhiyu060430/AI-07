@@ -237,3 +237,137 @@ def test_video_and_dataset_export_preserve_fire_only_and_emit_smoke_and_physics(
     assert physics["count"] == 2
     assert physics["samples"][0]["fds_physics"]["smoke_layer_height_m"] == 1.65
     assert (exp_dir / physics["samples"][0]["smoke_mask"]).is_file()
+
+
+def test_blender_threads_and_cycles_gpu_auto_selection(monkeypatch):
+    from types import SimpleNamespace
+    from fire_modeling.blender_adapter import configure_cycles, resolve_blender_threads
+
+    monkeypatch.setenv("BLENDER_THREADS", "12")
+    assert resolve_blender_threads() == 12
+    monkeypatch.delenv("BLENDER_THREADS", raising=False)
+    monkeypatch.setenv("OMP_NUM_THREADS", "8")
+    assert resolve_blender_threads() == 8
+
+    # Simulate a Cycles CUDA GPU available
+    gpu_dev = SimpleNamespace(type="CUDA", use=False)
+    cpu_dev = SimpleNamespace(type="CPU", use=True)
+    prefs = SimpleNamespace(
+        compute_device_type="NONE",
+        devices=[gpu_dev, cpu_dev],
+        get_devices=lambda: None,
+    )
+    fake_bpy = SimpleNamespace(
+        context=SimpleNamespace(
+            preferences=SimpleNamespace(addons={"cycles": SimpleNamespace(preferences=prefs)})
+        )
+    )
+    fake_scene = SimpleNamespace(
+        render=SimpleNamespace(threads_mode="AUTO", threads=1),
+        cycles=SimpleNamespace(
+            device="CPU",
+            use_adaptive_sampling=False,
+            adaptive_threshold=0.1,
+            volume_step_rate=1.0,
+            volume_max_steps=1024,
+        ),
+    )
+    monkeypatch.setenv("AI07_BLENDER_GPU", "1")
+    info = configure_cycles(fake_bpy, fake_scene)
+    assert info["device"] == "GPU" and info["backend"] == "CUDA" and info["threads"] == 8
+    assert fake_scene.cycles.device == "GPU"
+    assert gpu_dev.use is True and cpu_dev.use is False
+    assert fake_scene.cycles.use_adaptive_sampling is True
+
+    # Forced CPU mode falls back cleanly
+    monkeypatch.setenv("AI07_BLENDER_GPU", "0")
+    info_cpu = configure_cycles(fake_bpy, fake_scene)
+    assert info_cpu["device"] == "CPU" and fake_scene.cycles.device == "CPU"
+
+
+def test_smoke_layer_detection_skips_solid_ceiling_slab():
+    arrays, coords = _synthetic_3d_fields(peak_temp_c=380.0, soot_upper=0.0015, add_obstruction=False)
+    # Top 2 z-slices completely filled by an indoor ceiling OBST (soot ~ 1.16 kg/m3, temp = 20 C).
+    arrays["soot_kg_m3"][:, :, -2:] = 1.16
+    arrays["temperature_c"][:, :, -2:] = 20.0
+    feat = extract_frame_features(
+        arrays,
+        coords,
+        time_s=8.0,
+        hrr_kw=120.0,
+        peak_hrr_kw=150.0,
+        ambient_temp_c=20.0,
+        scene_type="indoor",
+    )
+    assert feat["room_height_m"] < float(coords["z"][-1])
+    assert feat["smoke_layer_height_m"] is not None
+    assert feat["smoke_layer_height_m"] < feat["room_height_m"] - 0.15
+    cfg = SceneConfig(scene_type="indoor", room_size_m=(4.0, 4.0, 3.0)).to_dict()
+    mapping = map_fds_to_mantaflow(feat, None, cfg, weather="clear")
+    assert mapping["ceiling_smoke_layer"]["enabled"] is True
+    assert mapping["ceiling_smoke_layer"]["z_max_m"] == pytest.approx(feat["room_height_m"], abs=1e-3)
+
+
+def test_case_emitters_track_footprint_growth_and_secondary_spread():
+    f0_arr, coords = _synthetic_3d_fields(peak_temp_c=20.0, soot_upper=0.0, hrrpuv_peak=0.0)
+    f1_arr, _ = _synthetic_3d_fields(peak_temp_c=240.0, soot_upper=0.0002, hrrpuv_peak=60.0)
+    f2_arr, _ = _synthetic_3d_fields(peak_temp_c=480.0, soot_upper=0.002, hrrpuv_peak=360.0)
+    # Add a secondary fire zone far from the primary burner only on frame 2.
+    f2_arr["hrrpuv_kw_m3"][9:11, 9:11, 1:3] = 280.0
+    cfg = SceneConfig(scene_type="indoor", room_size_m=(4.0, 4.0, 3.0)).to_dict()
+    case = extract_case_features(
+        [
+            {"time_s": 0.0, "file": "f0.npz", "arrays": f0_arr, "coordinates": coords},
+            {"time_s": 2.0, "file": "f1.npz", "arrays": f1_arr, "coordinates": coords},
+            {"time_s": 10.0, "file": "f2.npz", "arrays": f2_arr, "coordinates": coords},
+        ],
+        hrr_times=np.array([0.0, 2.0, 10.0]),
+        hrr_values=np.array([0.0, 40.0, 320.0]),
+        config=cfg,
+    )
+    mapping = map_fds_to_mantaflow(case["frames"][2], case, cfg, weather="clear")
+    zones = mapping["case_emitters"]
+    assert len(zones) == 2
+    primary, secondary = zones[0], zones[1]
+    assert "footprint_xy" in primary and primary["emitter_height_m"] <= 0.12
+    # Primary zone grows from off -> small -> full
+    assert primary["keyframes"][0]["fuel_scale"] == 0.0
+    assert primary["keyframes"][1]["scale_xy"][0] < primary["keyframes"][2]["scale_xy"][0]
+    # Secondary zone is inactive on frames 0 and 1, then activates on frame 2
+    assert secondary["keyframes"][0]["active"] is False
+    assert secondary["keyframes"][1]["active"] is False
+    assert secondary["keyframes"][1]["fuel_scale"] == 0.0
+    assert secondary["keyframes"][2]["active"] is True
+    assert secondary["keyframes"][2]["fuel_scale"] > 0.0
+
+
+def test_ignited_combustible_object_uses_combustible_side_surface():
+    from fire_modeling.editor_contract import bind_config, editor_fds_input
+
+    base = SceneConfig(scene_id="table_test", scene_type="indoor", duration_s=10.0).to_dict()
+    raw_scene = {
+        "scenario": "房间火灾",
+        "origin_fuel": "木材",
+        "origin": [1.5, 1.5, 0.2],
+        "placements": [
+            {
+                "asset_id": "wooden_crate_01",
+                "name": "木桌",
+                "x": 1.5,
+                "y": 1.5,
+                "z": 0.4,
+                "yaw": 0.0,
+                "fuel_type": "木材",
+                "ignition": True,
+                "size": [1.2, 0.8, 0.75],
+            }
+        ],
+        "viewpoints": ["侧视"],
+    }
+    cfg = bind_config(base, raw_scene)
+    deck = editor_fds_input(cfg)
+    assert "&SURF ID='FUEL_WOOD'" in deck
+    assert "SURF_IDS='IGNITION_" in deck
+    assert ",'FUEL_WOOD','INERT'" in deck
+
+

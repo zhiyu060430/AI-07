@@ -656,7 +656,7 @@ def stages(project: str, id: str, user=Depends(web.current_user), db=Depends(web
     online = bool(heart and time.time() - heart.value.get("at", 0) < 25)
     note = progress(j)
     if j.status in {"queued", "running"} and not online:
-        note += "；工作进程离线，请运行scripts/start-platform.ps1"
+        note += "；后台渲染服务未启动，请稍后重试或联系管理员检查服务状态"
     return {"combos": combos, "sequences": [{"engine_message": note}]}
 
 

@@ -2,3 +2,5 @@ services:
   worker:
     gpus: all
     shm_size: 1gb
+    environment:
+      AI07_BLENDER_GPU: '1'

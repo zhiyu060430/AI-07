@@ -57,15 +57,26 @@ export function useOriginalPanels({api,prefix,project,scene,draft,dirty,save,not
   if(submitting)return
   setSubmitting(true);setSubmitError('');fail('')
   try{
-   if(engine==='fds'&&mesh==='auto'&&!recommendation)throw new Error(meshError||'正在计算网格推荐，请稍候')
+   const frames=Number(generation.frame_count)
+   if(engine==='fds'){
+    if(!Number.isInteger(frames)||frames<2||frames>48)throw new Error('FDS 模式下每视角帧数需在 2 至 48 之间')
+    if(!Number.isFinite(duration)||duration<3||duration>60)throw new Error('求解时长需在 3 至 60 秒之间')
+    if(mesh==='auto'&&!recommendation)throw new Error(meshError||'正在计算网格推荐，请稍候')
+   }else if(!Number.isInteger(frames)||frames<1||frames>48){
+    throw new Error('每视角帧数需在 1 至 48 之间')
+   }
    const row=dirty||!scene.config.editor_scene?await save():scene
    if(!row)return
+   const cleanGeneration=engine==='fds'
+    ?{...generation,weathers:generation.weathers.filter(w=>w!=='雪'),augmentations:[]}
+    :generation
+   if(!cleanGeneration.weathers.length)throw new Error('请至少选择一个天气条件')
    const job=await api(prefix+'/scene-editor/generate','POST',{
     scene_id:scene.id,
     scene_revision:row.config.editor_scene.revision,
     reference_mode:independent?'independent':'linked',
     generation:{
-     ...generation,
+     ...cleanGeneration,
      engine,
      ...(engine==='fds'?{
       duration_s:duration,
@@ -93,16 +104,16 @@ export function useOriginalPanels({api,prefix,project,scene,draft,dirty,save,not
  }
  function setReferenceBinding(linked){setIndependent(!linked);setTuning(null)}
 
+ const activeJob=jobs.find(j=>j.job_id===open)
  return {submit,submitting,setReferenceBinding,applyReferenceConditions,applyTuning,generation,viewpoints:generation.viewpoints,tabs:[
   {id:'render',label:'渲染',icon:Camera,content:<>
    {submitError&&<p className="editor-error" role="alert">{submitError}</p>}
    <div className="original-route">
-    {independent&&<p>独立场景仿真</p>}
     <div className="engine-switch" role="radiogroup" aria-label="仿真引擎">
      <button type="button" className={engine==='blender'?'active':''} onClick={()=>setEngine('blender')}>写实 Blender（推荐）</button>
-     <button type="button" className={engine==='fds'?'active':''} onClick={()=>setEngine('fds')}>FDS 物理场</button>
+     <button type="button" className={engine==='fds'?'active':''} onClick={()=>{setEngine('fds');setGeneration(g=>({...g,frame_count:Math.max(2,Number(g.frame_count)||24),weathers:g.weathers.filter(w=>w!=='雪').length?g.weathers.filter(w=>w!=='雪'):['晴'],augmentations:[]}))}}>FDS 物理场</button>
     </div>
-    <p className="engine-hint">{engine==='blender'?'Mantaflow 高细节流体 + 物理黑体火焰渲染，默认推荐。':'FDS 三维 CFD 物理场求解后交由 Blender 体积渲染。'}</p>
+    <p className="engine-hint">{engine==='blender'?'Mantaflow 流体 + 物理黑体火焰渲染，默认推荐。':'FDS 三维物理场求解后交由 Blender 体积渲染。'}</p>
     {engine==='fds'&&<details className="fds-advanced" open>
      <summary>FDS 求解参数</summary>
      <label>网格尺寸
@@ -113,32 +124,35 @@ export function useOriginalPanels({api,prefix,project,scene,draft,dirty,save,not
      </label>
      <p className="mesh-meta">计算域 {domain.join('×')} m · 约 {cells?.toLocaleString()||'—'} 网格{cells>120000?'（超出上限）':''}</p>
      {meshError&&<p className="editor-error" role="alert">{meshError}</p>}
-     {recommendation&&<><p className="mesh-meta">特征火径 {recommendation.characteristic_fire_diameter_m.toFixed(2)} m · D*/Δx {(recommendation.characteristic_fire_diameter_m/(cellSize||1)).toFixed(1)}。</p>{mesh==='auto'&&recommendation.warnings.map(w=><p key={w} role="status">{w}</p>)}</>}
-     {draft?.scenario!=='房间火灾'&&<label>来流方向<select value={generation.wind_axis??'+x'} onChange={e=>setGeneration(g=>({...g,wind_axis:e.target.value}))}><option value="+x">沿场景 +X（从 XMIN 入流）</option><option value="-x">沿场景 -X（从 XMAX 入流）</option><option value="+y">沿场景 +Y（从 YMIN 入流）</option><option value="-y">沿场景 -Y（从 YMAX 入流）</option></select></label>}
-     {tuning&&<button type="button" className="be-btn" onClick={()=>setTuning(null)}>取消本次作业的关键词关联</button>}
-     <label>求解时长（秒）<input type="number" min="3" max="60" value={duration} onChange={e=>setDuration(Number(e.target.value))}/></label>
+     {recommendation&&<><p className="mesh-meta">特征火径 {recommendation.characteristic_fire_diameter_m.toFixed(2)} m · 网格解析度 {(recommendation.characteristic_fire_diameter_m/(cellSize||1)).toFixed(1)}（推荐 ≥ 4）</p>{mesh==='auto'&&recommendation.warnings.map(w=><p key={w} role="status">{w}</p>)}</>}
+     {draft?.scenario!=='房间火灾'&&<label>来流方向<select value={generation.wind_axis??'+x'} onChange={e=>setGeneration(g=>({...g,wind_axis:e.target.value}))}><option value="+x">沿 +X 方向（自西向东）</option><option value="-x">沿 -X 方向（自东向西）</option><option value="+y">沿 +Y 方向（自南向北）</option><option value="-y">沿 -Y 方向（自北向南）</option></select></label>}
+     {tuning&&<button type="button" className="be-btn" onClick={()=>setTuning(null)}>清除参考调参建议</button>}
+     <label>求解时长（秒）<input type="number" min="3" max="60" value={duration} onChange={e=>{const v=e.target.value;if(v!=='')setDuration(Number(v))}}/></label>
      {generation.weathers.includes('雨')&&<>
-      <label>降雨强度（mm/h）<input type="number" min="0.1" max="50" step="0.5" value={generation.rain_mm_h??5} onChange={e=>setGeneration(g=>({...g,rain_mm_h:Number(e.target.value)}))}/></label>
-      <label>雨滴直径（μm）<input type="number" min="100" max="3000" step="100" value={generation.rain_diameter_um??1000} onChange={e=>setGeneration(g=>({...g,rain_diameter_um:Number(e.target.value)}))}/></label>
+      <label>降雨强度（mm/h）<input type="number" min="0.1" max="50" step="0.5" value={generation.rain_mm_h??5} onChange={e=>{const v=e.target.value;if(v!=='')setGeneration(g=>({...g,rain_mm_h:Number(v)}))}}/></label>
+      <label>雨滴直径（μm）<input type="number" min="100" max="3000" step="100" value={generation.rain_diameter_um??1000} onChange={e=>{const v=e.target.value;if(v!=='')setGeneration(g=>({...g,rain_diameter_um:Number(v)}))}}/></label>
      </>}
      <details>
       <summary>火源增长时间</summary>
-      <label>主起火点增长（秒）<input type="number" min="0.1" step="0.1" placeholder={String(scene?.config?.ramp_up_s??2)} value={primaryRamp} onChange={e=>setPrimaryRamp(e.target.value)}/></label>
-      <label>附加火点增长（秒）<input type="number" min="0.1" step="0.1" placeholder={scene?.config?.secondary_ramp_up_s==null?'与主起火点相同':String(scene.config.secondary_ramp_up_s)} value={secondaryRamp} onChange={e=>setSecondaryRamp(e.target.value)}/></label>
-      <p>增长时间指达到设定热释放率的时间。附加火点包括勾选点燃的物体，留空时沿用场景设置。</p>
+      <label>主起火点增长（秒）<input type="number" min="0.1" max={Math.max(0.5,duration-0.1)} step="0.1" placeholder={String(scene?.config?.ramp_up_s??2)} value={primaryRamp} onChange={e=>setPrimaryRamp(e.target.value)}/></label>
+      <label>附加火点增长（秒）<input type="number" min="0.1" max={Math.max(0.5,duration-0.1)} step="0.1" placeholder={scene?.config?.secondary_ramp_up_s==null?'与主起火点相同':String(scene.config.secondary_ramp_up_s)} value={secondaryRamp} onChange={e=>setSecondaryRamp(e.target.value)}/></label>
+      <p>达到设定热释放率所需时间，须短于求解时长（{duration} 秒）。</p>
      </details>
     </details>}
    </div>
-   <GenerationSettings physicalMode={engine==='fds'} catalog={catalog} environment={draft?.scenario==='房间火灾'?'室内':'室外'} form={generation} setForm={setGeneration} submitting={submitting} blocked="" onSubmit={submit} notify={notify}/>
+   <GenerationSettings physicalMode={engine==='fds'} duration={duration} catalog={catalog} environment={draft?.scenario==='房间火灾'?'室内':'室外'} form={generation} setForm={setGeneration} submitting={submitting} blocked={engine==='fds'&&cells>120000?'网格数超出本机上限，请调大网格尺寸或缩小计算域':''} onSubmit={submit} notify={notify}/>
   </>},
   {id:'synthesis',label:'数据合成',icon:Sparkles,content:<SynthesisPanel project={project} sceneId={scene?.id} selectedJob={open} onOpenRender={()=>{setEngine('fds');setTab('render')}} onSubmitted={job=>{setOpen(job.id);refresh();notify('合成作业已提交')}}/>},
   {id:'jobs',label:'作业',icon:ListChecks,badge:jobs.some(j=>['running','queued'].includes(j.state)),content:<>
-   <div className="original-route job-actions"><button className="be-btn primary" disabled={submitting} onClick={submit}>{submitting?'提交中…':'开始新作业'}</button><button className="be-btn" onClick={()=>setTab('render')}>参数</button><button className="be-btn" onClick={()=>setTab('synthesis')}>合成</button></div>
    {loadError&&<p className="editor-error" role="alert">{loadError}</p>}
-   <label className="original-route">当前作业<select aria-label="当前作业" value={open||''} onChange={e=>setOpen(e.target.value)}>{jobs.map(j=><option key={j.job_id} value={j.job_id}>{j.request?.[0]?.name||j.job_id} · {new Date(j.created_at).toLocaleTimeString('zh-CN',{hour:'2-digit',minute:'2-digit'})} · {({queued:'排队中',running:'运行中',succeeded:'已完成',failed:'失败',cancelled:'已取消'})[j.state]||j.state}</option>)}</select></label>
+   <div className="original-route">
+    <label className="job-picker-label">当前作业
+     <select aria-label="当前作业" value={open||''} onChange={e=>setOpen(e.target.value)}>{jobs.map(j=><option key={j.job_id} value={j.job_id}>{j.request?.[0]?.name||j.job_id.slice(0,8)} · {new Date(j.created_at).toLocaleTimeString('zh-CN',{hour:'2-digit',minute:'2-digit'})} · {({queued:'排队中',running:'运行中',succeeded:'已完成',failed:'失败',cancelled:'已取消'})[j.state]||j.state}</option>)}</select>
+    </label>
+   </div>
    <PhysicalPlayback job={open} project={project}/>
-   <details className="original-route"><summary>分组、帧与审核</summary><SceneRuns sceneJobs={jobs} openJob={open} setOpenJob={setOpen} admit={send} datasetId={project} fail={e=>fail(e.message||String(e))} notify={notify} refreshJobs={refresh}/></details>
-   <p className="original-route"><a href={`/?project=${project}&run=${open||''}#samples`}>样本审核</a> · <a href={`/?project=${project}&run=${open||''}#versions`}>版本导出</a></p>
+   <div className="original-route"><SceneRuns sceneJobs={jobs} openJob={open} setOpenJob={setOpen} admit={send} datasetId={project} fail={e=>fail(e.message||String(e))} notify={notify} refreshJobs={refresh}/></div>
+   <p className="original-route job-footer-links"><a href={`/?project=${encodeURIComponent(project)}${activeJob?.run_id?`&run=${encodeURIComponent(activeJob.run_id)}`:''}#samples`}>进入样本审核</a> · <a href={`/?project=${encodeURIComponent(project)}#versions`}>数据版本导出</a></p>
   </>}
  ]}
 }

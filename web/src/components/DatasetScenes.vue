@@ -41,8 +41,8 @@ const cards=computed(()=>{
     </span>
     </button>
     <button type="button" class="scene-library-real" @click="emit('select',card.id,'real')">
-     <strong>同场景真实 {{card.realCount}} / 100</strong>
-     <small>{{card.realCount<100?`还差 ${100-card.realCount} 张`:'达标'}} · {{card.realGroups}} 个来源组</small>
+     <strong>真实样本 {{card.realCount}} 张</strong>
+     <small>{{card.realGroups}} 个来源组</small>
     </button>
    </article>
   </div>

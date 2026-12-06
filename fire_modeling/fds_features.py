@@ -123,16 +123,21 @@ def _smoke_layer_metrics(
     nz = len(z)
     temp_profile = np.full(nz, ambient_temp_c, dtype=np.float64)
     soot_profile = np.zeros(nz, dtype=np.float64)
+    has_fluid = np.zeros(nz, dtype=bool)
     for k in range(nz):
         plane = fluid[:, :, k]
         if plane.any():
+            has_fluid[k] = True
             temp_profile[k] = float(temperature[:, :, k][plane].mean())
             soot_profile[k] = float(soot[:, :, k][plane].mean())
 
-    room_height = float(z[-1]) if nz else 3.0
+    top_fluid = nz - 1
+    while top_fluid > 0 and not has_fluid[top_fluid]:
+        top_fluid -= 1
+    room_height = float(z[top_fluid]) if nz else 3.0
     temp_rise = temp_profile - ambient_temp_c
-    max_rise = float(temp_rise.max()) if nz else 0.0
-    max_soot_plane = float(soot_profile.max()) if nz else 0.0
+    max_rise = float(temp_rise[: top_fluid + 1].max()) if nz else 0.0
+    max_soot_plane = float(soot_profile[: top_fluid + 1].max()) if nz else 0.0
 
     # N-percentage interface detection (15% of peak vertical temperature rise or soot)
     # applied to indoor rooms; outdoor scenes report plume top / None for ceiling layer.
@@ -140,13 +145,13 @@ def _smoke_layer_metrics(
     if scene_type == "indoor" and (max_rise >= 10.0 or max_soot_plane >= 1e-5):
         t_thresh = 0.15 * max_rise if max_rise >= 10.0 else float("inf")
         s_thresh = 0.15 * max_soot_plane if max_soot_plane >= 1e-5 else float("inf")
-        # Scan from top downward to find the continuous upper smoke layer base.
-        idx = nz - 1
+        # Scan from highest fluid layer downward (skipping solid ceiling slabs).
+        idx = top_fluid
         while idx > 0 and (temp_rise[idx] >= t_thresh or soot_profile[idx] >= s_thresh):
             idx -= 1
-        layer_height = float(z[min(idx + 1, nz - 1)])
+        layer_height = float(z[min(idx + 1, top_fluid)])
 
-    upper_mask = z >= layer_height - 1e-6
+    upper_mask = (z >= layer_height - 1e-6) & has_fluid
     upper_temp = float(temp_profile[upper_mask].mean()) if upper_mask.any() else ambient_temp_c
     upper_soot = float(soot_profile[upper_mask].mean()) if upper_mask.any() else 0.0
     fluid_temp = temperature[fluid] if fluid.any() else temperature
@@ -360,6 +365,153 @@ def extract_case_features(
     }
 
 
+def _build_emitter_spec(fire: dict) -> dict:
+    b = fire["bounds_m"]
+    cx, cy, _cz = fire["center_m"]
+    local_hrr = max(0.0, float(fire["local_hrr_kw"]))
+    heat = max(0.25, min(local_hrr / 200.0, 3.0))
+    w = max(0.18, float(b[1] - b[0]))
+    d = max(0.18, float(b[3] - b[2]))
+    base_z = max(0.0, float(b[4]))
+    plume_h = max(0.35, float(fire.get("plume_height_m", max(0.35, float(b[5]) - base_z))))
+    emitter_h = float(np.clip(min(w, d) * 0.12, 0.06, 0.12))
+    radius = float(np.clip(0.5 * math.sqrt(w * d), 0.12, 0.65))
+    fuel_amount = float(np.clip(0.85 + 0.55 * heat, 0.65, 2.2))
+    temp_val = float(np.clip(1.6 + 0.55 * heat, 1.4, 3.2))
+    return {
+        "location": [round(cx, 4), round(cy, 4), round(base_z + emitter_h * 0.5, 4)],
+        "base_z_m": round(base_z, 4),
+        "footprint_xy": [round(w, 4), round(d, 4)],
+        "emitter_height_m": round(emitter_h, 4),
+        "bounds_m": [round(float(v), 4) for v in b],
+        "plume_height_m": round(plume_h, 4),
+        "radius_m": round(radius, 4),
+        "fuel_amount": round(fuel_amount, 4),
+        "temperature": round(temp_val, 4),
+        "velocity_z": round(float(np.clip(1.1 + 0.55 * heat, 1.0, 2.8)), 4),
+        "local_hrr_kw": round(local_hrr, 4),
+    }
+
+
+def _track_case_emitters(
+    all_frames: list[dict],
+    fallback_emitters: list[dict],
+    t_end: float,
+) -> list[dict]:
+    """Track FDS active fire zones across time for spatio-temporal Mantaflow animation."""
+    zones: list[dict] = []
+    for f_idx, frame in enumerate(all_frames):
+        for fire in frame.get("active_fires") or []:
+            cx, cy = float(fire["center_m"][0]), float(fire["center_m"][1])
+            b = fire["bounds_m"]
+            w = max(0.18, float(b[1] - b[0]))
+            d = max(0.18, float(b[3] - b[2]))
+            matched = None
+            best_dist = float("inf")
+            for zone in zones:
+                dist = math.hypot(cx - zone["cx"], cy - zone["cy"])
+                threshold = max(0.75, 0.6 * max(w, d, zone["max_w"], zone["max_d"]))
+                if dist <= threshold and dist < best_dist:
+                    best_dist = dist
+                    matched = zone
+            if matched is None:
+                matched = {
+                    "cx": cx,
+                    "cy": cy,
+                    "max_w": w,
+                    "max_d": d,
+                    "min_z": max(0.0, float(b[4])),
+                    "peak_fire": fire,
+                    "peak_hrr": float(fire.get("local_hrr_kw", 0.0)),
+                    "by_frame": {},
+                }
+                zones.append(matched)
+            else:
+                matched["max_w"] = max(matched["max_w"], w)
+                matched["max_d"] = max(matched["max_d"], d)
+                matched["min_z"] = min(matched["min_z"], max(0.0, float(b[4])))
+                if float(fire.get("local_hrr_kw", 0.0)) > matched["peak_hrr"]:
+                    matched["peak_hrr"] = float(fire.get("local_hrr_kw", 0.0))
+                    matched["peak_fire"] = fire
+                    matched["cx"] = cx
+                    matched["cy"] = cy
+            prev = matched["by_frame"].get(f_idx)
+            if prev is None or float(fire.get("local_hrr_kw", 0.0)) > float(
+                prev.get("local_hrr_kw", 0.0)
+            ):
+                matched["by_frame"][f_idx] = fire
+
+    if not zones:
+        result = []
+        for em in fallback_emitters:
+            kfs = []
+            for frame in all_frames:
+                t = float(frame.get("time_s", 0.0))
+                hrr = float(frame.get("hrr_kw", 0.0))
+                active = hrr >= 1.0
+                kfs.append(
+                    {
+                        "time_s": round(t, 4),
+                        "fraction": round(t / max(t_end, 1e-6), 4),
+                        "active": active,
+                        "scale_xy": [1.0, 1.0] if active else [0.15, 0.15],
+                        "fuel_scale": 1.0 if active else 0.0,
+                        "temp_scale": 1.0 if active else 0.2,
+                    }
+                )
+            result.append({**em, "keyframes": kfs})
+        return result
+
+    zones.sort(key=lambda z: z["peak_hrr"], reverse=True)
+    tracked = []
+    for zone in zones[:6]:
+        spec = _build_emitter_spec(zone["peak_fire"])
+        max_w = max(0.18, zone["max_w"])
+        max_d = max(0.18, zone["max_d"])
+        spec["footprint_xy"] = [round(max_w, 4), round(max_d, 4)]
+        spec["base_z_m"] = round(zone["min_z"], 4)
+        spec["location"][2] = round(zone["min_z"] + spec["emitter_height_m"] * 0.5, 4)
+        peak_hrr = max(zone["peak_hrr"], 1.0)
+        kfs = []
+        for f_idx, frame in enumerate(all_frames):
+            t = float(frame.get("time_s", 0.0))
+            frac = t / max(t_end, 1e-6)
+            fire = zone["by_frame"].get(f_idx)
+            if fire is None:
+                kfs.append(
+                    {
+                        "time_s": round(t, 4),
+                        "fraction": round(frac, 4),
+                        "active": False,
+                        "scale_xy": [0.15, 0.15],
+                        "fuel_scale": 0.0,
+                        "temp_scale": 0.2,
+                    }
+                )
+            else:
+                b = fire["bounds_m"]
+                cur_w = max(0.18, float(b[1] - b[0]))
+                cur_d = max(0.18, float(b[3] - b[2]))
+                cur_hrr = max(0.0, float(fire.get("local_hrr_kw", 0.0)))
+                ratio = float(np.clip(cur_hrr / peak_hrr, 0.0, 1.2))
+                # Modulate early ramp-up footprint by sqrt(HRR ratio) so fire visibly grows outward.
+                growth = float(np.clip(math.sqrt(max(ratio, 0.04)), 0.28, 1.0))
+                sx = float(np.clip((cur_w / max_w) * growth, 0.2, 1.05))
+                sy = float(np.clip((cur_d / max_d) * growth, 0.2, 1.05))
+                kfs.append(
+                    {
+                        "time_s": round(t, 4),
+                        "fraction": round(frac, 4),
+                        "active": True,
+                        "scale_xy": [round(sx, 4), round(sy, 4)],
+                        "fuel_scale": round(float(np.clip(0.25 + 0.75 * ratio, 0.25, 1.15)), 4),
+                        "temp_scale": round(float(np.clip(0.55 + 0.45 * ratio, 0.55, 1.1)), 4),
+                    }
+                )
+        tracked.append({**spec, "keyframes": kfs})
+    return tracked
+
+
 def map_fds_to_mantaflow(
     frame_feature: dict,
     case_features: dict | None,
@@ -377,45 +529,37 @@ def map_fds_to_mantaflow(
     mean_soot = max(0.0, float(frame_feature.get("mean_soot_kg_m3", 0.0)))
     extinction = max(0.0, float(frame_feature.get("mean_extinction_m_inv", 0.0)))
     layer_h = frame_feature.get("smoke_layer_height_m")
+    room_ceiling_z = float(frame_feature.get("room_height_m") or lz)
 
     # Build emitter list from FDS active fire regions (or fallback to burner if zero/incipient).
     fires = frame_feature.get("active_fires") or []
     emitters = []
     if fires:
-        for fire in fires:
-            b = fire["bounds_m"]
-            cx, cy, _cz = fire["center_m"]
-            local_hrr = max(0.0, float(fire["local_hrr_kw"]))
-            heat = max(0.25, min(local_hrr / 200.0, 3.0))
-            rx = max(0.12, (b[1] - b[0]) * 0.45)
-            ry = max(0.12, (b[3] - b[2]) * 0.45)
-            radius = float(np.clip(math.sqrt(rx * ry), 0.14, 0.95))
-            fuel_amount = float(np.clip(0.55 + 0.45 * heat, 0.35, 2.0))
-            temp_val = float(np.clip(1.4 + 0.5 * heat, 1.2, 3.0))
-            emitters.append(
-                {
-                    "location": [
-                        round(cx, 4),
-                        round(cy, 4),
-                        round(max(0.0, b[4]) + radius * 0.5, 4),
-                    ],
-                    "radius_m": round(radius, 4),
-                    "fuel_amount": round(fuel_amount, 4),
-                    "temperature": round(temp_val, 4),
-                    "velocity_z": round(float(np.clip(0.65 + 0.35 * heat, 0.6, 2.2)), 4),
-                    "local_hrr_kw": round(local_hrr, 4),
-                }
-            )
+        emitters = [_build_emitter_spec(fire) for fire in fires]
     elif hrr_kw >= 1.0:
         heat = max(0.25, min(hrr_kw / 200.0, 3.0))
-        radius = float(np.clip(0.5 * math.sqrt(fw * fd), 0.14, 0.8))
+        w, d = max(0.18, fw), max(0.18, fd)
+        emitter_h = float(np.clip(min(w, d) * 0.12, 0.06, 0.12))
+        radius = float(np.clip(0.5 * math.sqrt(w * d), 0.12, 0.65))
         emitters.append(
             {
-                "location": [round(fx, 4), round(fy, 4), round(radius * 0.5, 4)],
+                "location": [round(fx, 4), round(fy, 4), round(emitter_h * 0.5, 4)],
+                "base_z_m": 0.0,
+                "footprint_xy": [round(w, 4), round(d, 4)],
+                "emitter_height_m": round(emitter_h, 4),
+                "bounds_m": [
+                    round(fx - w / 2, 4),
+                    round(fx + w / 2, 4),
+                    round(fy - d / 2, 4),
+                    round(fy + d / 2, 4),
+                    0.0,
+                    round(emitter_h, 4),
+                ],
+                "plume_height_m": round(max(0.5, 0.7 * heat), 4),
                 "radius_m": round(radius, 4),
-                "fuel_amount": round(float(np.clip(0.55 + 0.45 * heat, 0.35, 2.0)), 4),
-                "temperature": round(float(np.clip(1.4 + 0.5 * heat, 1.2, 3.0)), 4),
-                "velocity_z": round(float(np.clip(0.65 + 0.35 * heat, 0.6, 2.0)), 4),
+                "fuel_amount": round(float(np.clip(0.85 + 0.55 * heat, 0.65, 2.2)), 4),
+                "temperature": round(float(np.clip(1.6 + 0.55 * heat, 1.4, 3.2)), 4),
+                "velocity_z": round(float(np.clip(1.1 + 0.55 * heat, 1.0, 2.8)), 4),
                 "local_hrr_kw": round(hrr_kw, 4),
             }
         )
@@ -427,8 +571,10 @@ def map_fds_to_mantaflow(
     )
 
     smoke_descent_ratio = 0.0
-    if layer_h is not None and lz > 0.5:
-        smoke_descent_ratio = float(np.clip((lz - float(layer_h)) / lz, 0.0, 0.85))
+    if layer_h is not None and room_ceiling_z > 0.5:
+        smoke_descent_ratio = float(
+            np.clip((room_ceiling_z - float(layer_h)) / room_ceiling_z, 0.0, 0.85)
+        )
     ambient_dimming = float(
         np.clip(1.0 - 0.5 * smoke_descent_ratio - 0.18 * math.tanh(extinction * 1.5), 0.25, 1.0)
     )
@@ -436,7 +582,7 @@ def map_fds_to_mantaflow(
     ceiling_layer_enabled = (
         config.get("scene_type") == "indoor"
         and layer_h is not None
-        and float(layer_h) < lz - 0.15
+        and float(layer_h) < room_ceiling_z - 0.15
         and (
             mean_soot > 1e-6
             or peak_temp_c > float(config.get("ambient_temperature_c", 20.0)) + 20.0
@@ -483,18 +629,23 @@ def map_fds_to_mantaflow(
             }
         )
 
+    case_emitters = _track_case_emitters(all_frames, emitters, t_end)
+
     return {
         "schema": "ai07.fds-mantaflow-mapping.v1",
         "source_time_s": frame_feature.get("time_s"),
         "fire_stage": frame_feature.get("fire_stage"),
         "hazard_level": frame_feature.get("hazard_level"),
         "emitters": emitters,
+        "case_emitters": case_emitters,
         "flame_smoke": round(flame_smoke, 4),
         "ambient_dimming_factor": round(ambient_dimming, 4),
         "ceiling_smoke_layer": {
             "enabled": ceiling_layer_enabled,
-            "z_min_m": round(float(layer_h), 4) if layer_h is not None else round(lz, 4),
-            "z_max_m": round(lz, 4),
+            "z_min_m": round(float(layer_h), 4)
+            if layer_h is not None
+            else round(room_ceiling_z, 4),
+            "z_max_m": round(room_ceiling_z, 4),
             "density": round(ceiling_smoke_density, 4),
         },
         "wind_vector_m_s": [round(wx, 4), round(wy, 4)],

@@ -71,7 +71,7 @@ function rectangle([x,y,x1,y1]:Box){return {x,y,width:x1-x,height:y1-y}}
     <option v-for="item in realRuns" :key="item.id" :value="item.id">{{item.name}}</option>
    </select></label>
    <label>训练模型<select v-model="modelKey">
-    <option v-for="item in models" :key="item.job_id+':'+item.group" :value="item.job_id+':'+item.group">{{item.label}} · {{item.job_id.slice(0,8)}} · {{time(item.created)}}</option>
+    <option v-for="item in models" :key="item.job_id+':'+item.group" :value="item.job_id+':'+item.group">{{item.label}} · {{time(item.created)}}</option>
    </select></label>
    <label>置信度阈值<input v-model.number="threshold" type="number" min="0.01" max="0.99" step="0.01" required></label>
    <button class="primary" :disabled="busy||!model">运行检测</button>
@@ -84,7 +84,7 @@ function rectangle([x,y,x1,y1]:Box){return {x,y,width:x1-x,height:y1-y}}
    </select></label>
    <p v-if="job.status!=='succeeded'" role="status">{{statusNames[job.status]||job.status}}<span v-if="job.result.error"> · {{job.result.error}}</span></p>
    <template v-if="report">
-    <p class="detection-count">检测 {{rows.length}} 张 · {{report.detected_images}} 张有检出 · 阈值 {{report.threshold}} · 权重 {{report.model_sha256.slice(0,12)}}</p>
+    <p class="detection-count">检测 {{rows.length}} 张 · {{report.detected_images}} 张有检出 · 阈值 {{report.threshold}}</p>
     <p v-if="report.reviewed_metrics" class="context-note">
      当前已审核 {{report.reviewed_metrics.images}} 张 · 正确框 {{report.reviewed_metrics.tp}} · 误框 {{report.reviewed_metrics.fp}} · 漏框 {{report.reviewed_metrics.fn}}
      · 召回 {{percent(report.reviewed_metrics.recall)}} · 无火图误报 {{percent(report.reviewed_metrics.negative_image_false_positive_rate)}}
@@ -123,8 +123,8 @@ function rectangle([x,y,x1,y1]:Box){return {x,y,width:x1-x,height:y1-y}}
 .detection-results{display:grid;gap:8px;margin:14px 0}
 .detection-results p{margin:0}
 .detection-count{font-variant-numeric:tabular-nums;font-weight:600}
-.detection-image{position:relative;width:min(100%,720px);background:#191919}
+.detection-image{position:relative;width:min(100%,720px);border-radius:8px;overflow:hidden;background:var(--sidebar)}
 .detection-image img,.detection-image svg{position:absolute;width:100%;height:100%;inset:0;object-fit:contain}
-.detection-image rect{fill:none;stroke:#ff8567;stroke-width:2.5;vector-effect:non-scaling-stroke}
-.detection-image .review-outline{stroke:#31e5b2;stroke-dasharray:5 3}
+.detection-image rect{fill:none;stroke:var(--orange);stroke-width:2.5;vector-effect:non-scaling-stroke}
+.detection-image .review-outline{stroke:var(--green);stroke-dasharray:5 3}
 </style>

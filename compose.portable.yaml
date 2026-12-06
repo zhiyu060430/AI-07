@@ -68,7 +68,8 @@ services:
     command: [python, -u, -m, platform_api.worker, --api, 'http://platform-api:8090']
     environment:
       AI07_EXECUTION_MODE: native
-      OMP_NUM_THREADS: '2'
+      OMP_NUM_THREADS: ${AI07_OMP_THREADS:-16}
+      BLENDER_THREADS: ${AI07_BLENDER_THREADS:-16}
       HF_HUB_OFFLINE: '1'
       TORCH_HOME: /app/artifacts/torch-cache
       HF_HOME: /app/artifacts/hf-cache

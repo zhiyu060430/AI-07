@@ -179,18 +179,20 @@ def main(job_path):
             ),
             encoding="utf-8",
         )
+    from fire_modeling.blender_adapter import configure_cycles
+
     bpy.ops.object.select_all(action="SELECT")
     bpy.ops.object.delete(use_global=False)
     scene = bpy.context.scene
     scene.render.engine = "CYCLES"
-    scene.cycles.device = "CPU"
+    compute_info = configure_cycles(bpy, scene)
     scene.cycles.samples = c.get("render_samples", 48)
     scene.cycles.seed = job["seed"]
     scene.cycles.use_denoising = True
     scene.cycles.max_bounces = 6
     scene.cycles.diffuse_bounces = 2
     scene.cycles.glossy_bounces = 1
-    scene.cycles.volume_bounces = 4
+    scene.cycles.volume_bounces = 2
     scene.render.resolution_x = c["width"]
     scene.render.resolution_y = c["height"]
     scene.render.resolution_percentage = 100
@@ -665,6 +667,11 @@ def main(job_path):
         links.remove(link)
     shader.inputs["Emission Color"].default_value = (1, 1, 1, 1)
     scene.view_settings.view_transform = "Standard"
+    # Candidate masks only need direct volume emission/scattering, not multi-bounce noisy shading.
+    rgb_samples = scene.cycles.samples
+    scene.cycles.samples = min(12, rgb_samples)
+    scene.cycles.volume_bounces = 0
+    scene.cycles.use_denoising = False
     scene.render.filepath = str(out / "mask.png")
     bpy.ops.render.render(write_still=True)
     # Smoke candidate silhouette from FDS soot density grid (non-flame volume scatter).
@@ -678,11 +685,12 @@ def main(job_path):
         "blender_version": bpy.app.version_string,
         "route": "fds_openvdb_volume",
         "physical_backend": "FDS",
+        "compute": compute_info,
         "volume_file": str(Path(job["volume"]).name),
         "vdb_file": cache.name,
         "shape": shape,
         "output_size": [c["width"], c["height"]],
-        "samples": scene.cycles.samples,
+        "samples": rgb_samples,
         "editor_scene_revision": editor["revision"] if editor else None,
         "saved_camera": pose,
         "effective_focal_mm": round(camera.data.lens, 3),

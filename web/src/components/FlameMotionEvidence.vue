@@ -92,7 +92,7 @@ function plot(domain:'real'|'synthetic'){
  const row=result.value
  if(!row?.series[domain][variable.value])return ''
  const values:number[]=row.series[domain][variable.value],times:number[]=row.time_s
- const start=times[0],duration=times[times.length-1]-start
+ const start=times[0],duration=Math.max(1e-6,times[times.length-1]-start)
  const points=values.map((value,index)=>{
   const relative=variable.value==='tilt_deg'?(value+180)/360:value
   return `${(8+584*(times[index]-start)/duration).toFixed(2)},${(140-128*relative).toFixed(2)}`
@@ -150,15 +150,18 @@ function plot(domain:'real'|'synthetic'){
 </template>
 
 <style scoped>
+.motion-evidence{border-top:1px dashed var(--line);padding-top:12px;margin-top:14px}
+.motion-evidence>summary{cursor:pointer;font-size:13px;color:var(--muted);padding:4px 0 8px}
+.motion-evidence .stacked-form{margin-top:10px}
 .motion-result{display:grid;gap:10px;margin-top:14px}
 .motion-result dl{display:flex;gap:12px;flex-wrap:wrap;margin:0}
 .motion-result dd{margin:0;font-weight:600;font-variant-numeric:tabular-nums}
 .motion-result svg{width:100%;background:var(--soft);border-radius:8px}
 .motion-result polyline{fill:none;stroke-width:2}
 .motion-real{stroke:currentColor}
-.motion-synthetic{stroke:var(--accent,#b65336);stroke-dasharray:6 3}
+.motion-synthetic{stroke:var(--orange);stroke-dasharray:6 3}
 .motion-videos{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
-.motion-videos video{width:100%;background:#171717}
+.motion-videos video{width:100%;border-radius:8px;background:var(--sidebar)}
 .motion-evidence pre{white-space:pre-wrap;font-size:12px}
 @media(max-width:620px){.motion-videos{grid-template-columns:1fr}}
 </style>

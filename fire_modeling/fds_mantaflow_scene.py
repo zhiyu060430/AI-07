@@ -151,7 +151,7 @@ def _add_fluid_collider(obj):
     mod.effector_settings.surface_distance = 0.0
 
 
-def _ember_particles(bpy, scene, emitters: list[dict], total_frames: int):
+def _ember_particles(bpy, scene, emitters: list[dict], warmup: int, total_frames: int):
     """Hot embers and ash rising from active FDS fire zones, tagged with ember AOV."""
     if not emitters:
         return []
@@ -193,21 +193,23 @@ def _ember_particles(bpy, scene, emitters: list[dict], total_frames: int):
     created = []
     for idx, em in enumerate(emitters[:3]):
         loc = em["location"]
+        fp = em.get("footprint_xy") or [0.28, 0.28]
         bpy.ops.mesh.primitive_cube_add(
-            location=(loc[0], loc[1], loc[2] + 0.18), scale=(0.14, 0.14, 0.14)
+            location=(loc[0], loc[1], loc[2] + 0.12),
+            scale=(max(0.12, float(fp[0]) * 0.4), max(0.12, float(fp[1]) * 0.4), 0.06),
         )
         host = bpy.context.active_object
         host.name = f"fds_embers_{idx}"
         host.show_instancer_for_render = False
         host.show_instancer_for_viewport = False
         host.visible_shadow = False
-        for kind, count, rise, grav in (("ember", 36, 2.0, 0.28), ("ash", 28, 1.0, 0.85)):
+        for kind, count, rise, grav in (("ember", 36, 2.2, 0.28), ("ash", 28, 1.1, 0.85)):
             bpy.context.view_layer.objects.active = host
             bpy.ops.object.particle_system_add()
             ps = host.particle_systems[-1].settings
-            ps.frame_start = WARMUP_FRAMES
+            ps.frame_start = warmup
             ps.frame_end = total_frames
-            ps.lifetime = max(4, SIM_FRAMES)
+            ps.lifetime = max(6, total_frames - warmup)
             ps.count = count
             ps.emit_from = "VOLUME"
             ps.object_align_factor = (0.0, 0.0, rise)
@@ -330,6 +332,7 @@ def main(job_path: str):
 
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
+    from fire_modeling.blender_adapter import configure_cycles
     from fire_modeling.fds_features import map_fds_to_mantaflow
     from fire_modeling.synthesis_contracts import BASELINE, RenderProfile
     from fire_modeling.volume import load_frame_features
@@ -345,12 +348,21 @@ def main(job_path: str):
     volume_path = Path(job["volume"])
     frame_feature, case_features = load_frame_features(volume_path, c)
     mapping = map_fds_to_mantaflow(frame_feature, case_features, c, weather=job["weather"])
+    # Use a case-level representative frame for Mantaflow domain/emitters so all timestamps
+    # of the same (FDS case, weather) share one fluid bake cache instead of re-baking every frame.
+    bake_frame = frame_feature
+    if case_features and case_features.get("frames"):
+        bake_frame = max(
+            case_features["frames"],
+            key=lambda f: (float(f.get("hrr_kw", 0.0)), int(f.get("active_fire_count", 0))),
+        )
+    bake_mapping = map_fds_to_mantaflow(bake_frame, case_features, c, weather=job["weather"])
 
     bpy.ops.object.select_all(action="SELECT")
     bpy.ops.object.delete(use_global=False)
     scene = bpy.context.scene
     scene.render.engine = "CYCLES"
-    scene.cycles.device = "CPU"
+    compute_info = configure_cycles(bpy, scene)
     scene.cycles.samples = max(32, int(c.get("render_samples", 48)))
     scene.cycles.seed = int(job["seed"])
     scene.cycles.use_denoising = True
@@ -358,7 +370,7 @@ def main(job_path: str):
     scene.cycles.diffuse_bounces = 2
     scene.cycles.glossy_bounces = 1
     scene.cycles.transmission_bounces = 1
-    scene.cycles.volume_bounces = 4
+    scene.cycles.volume_bounces = 2
     scene.render.resolution_x = int(c["width"])
     scene.render.resolution_y = int(c["height"])
     scene.render.resolution_percentage = 100
@@ -568,9 +580,17 @@ def main(job_path: str):
 
     _apply_weather_surface(job["weather"], surfaces, snow_objects)
 
-    # Mantaflow gas domain + FDS-driven inflow emitters + wind field.
-    total_frames = WARMUP_FRAMES + SIM_FRAMES
-    emitters_spec = mapping["emitters"] if job["positive"] else []
+    # Mantaflow gas domain + FDS-driven spatio-temporal emitters + wind field (case-level bake).
+    all_case_frames = (case_features or {}).get("frames") or [frame_feature]
+    has_timeline = len(all_case_frames) > 1
+    warmup = 2 if has_timeline else WARMUP_FRAMES
+    sim_frames = (
+        max(24, min(64, len(all_case_frames) * 2)) if has_timeline else SIM_FRAMES
+    )
+    total_frames = warmup + sim_frames
+    emitters_spec = (
+        (bake_mapping.get("case_emitters") or bake_mapping["emitters"]) if job["positive"] else []
+    )
     dom_loc, dom_dims = _compute_gas_domain_bounds(emitters_spec, (lx, ly, lz))
     domain = make_box("gas_domain", dom_loc, dom_dims, wall_mat, False)
     domain.data.materials.clear()
@@ -585,15 +605,20 @@ def main(job_path: str):
     settings.adapt_threshold = 0.002
     settings.use_noise = True
     settings.noise_scale = 2
-    settings.noise_strength = 0.65
-    settings.vorticity = 0.35
-    settings.flame_vorticity = 0.72
-    settings.burning_rate = 1.25
-    settings.flame_ignition = 1.3
-    settings.flame_max_temp = 3.0
-    settings.flame_smoke = float(mapping["flame_smoke"])
+    settings.noise_strength = 0.85
+    settings.vorticity = 0.5
+    settings.flame_vorticity = 1.25
+    settings.alpha = -0.001
+    settings.beta = 2.8
+    settings.burning_rate = 0.45
+    settings.flame_ignition = 1.2
+    settings.flame_max_temp = 3.2
+    settings.flame_smoke = float(bake_mapping["flame_smoke"])
     smoke_rgb = (0.52, 0.54, 0.56) if job["weather"] == "rain" else (0.18, 0.18, 0.20)
     settings.flame_smoke_color = smoke_rgb
+    settings.use_adaptive_timesteps = False
+    settings.timesteps_min = 1
+    settings.timesteps_max = 1
     settings.cache_type = "ALL"
     settings.cache_data_format = "UNI"
     settings.cache_frame_start = 1
@@ -607,13 +632,20 @@ def main(job_path: str):
     domain.visible_volume_scatter = True
     domain.visible_shadow = False
 
-    keyframes = mapping["timeline_keyframes"]
+    first_fire_frame = warmup
+    default_keyframes = mapping["timeline_keyframes"]
     for idx, em in enumerate(emitters_spec):
-        bpy.ops.mesh.primitive_uv_sphere_add(
-            radius=float(em["radius_m"]), location=tuple(em["location"]), segments=14, ring_count=8
+        fp = em.get("footprint_xy") or [float(em["radius_m"]) * 2.0, float(em["radius_m"]) * 2.0]
+        fw_e = max(0.16, float(fp[0]))
+        fd_e = max(0.16, float(fp[1]))
+        fh_e = max(0.05, float(em.get("emitter_height_m", 0.08)))
+        bpy.ops.mesh.primitive_cylinder_add(
+            vertices=16, radius=0.5, depth=1.0, location=tuple(em["location"])
         )
         flow_obj = bpy.context.active_object
         flow_obj.name = f"fds_inflow_{idx}"
+        flow_obj.dimensions = (fw_e, fd_e, fh_e)
+        bpy.ops.object.transform_apply(location=False, rotation=False, scale=True)
         flow_obj.hide_render = True
         mod = flow_obj.modifiers.new("fire_flow", "FLUID")
         mod.fluid_type = "FLOW"
@@ -621,21 +653,35 @@ def main(job_path: str):
         fs.flow_type = "BOTH"
         fs.flow_behavior = "INFLOW"
         fs.density = 0.0
+        fs.surface_distance = 0.5
+        if hasattr(fs, "volume_density"):
+            fs.volume_density = 0.0
         fs.smoke_color = smoke_rgb
         fs.use_initial_velocity = True
         fs.velocity_coord = (
-            float(mapping["wind_vector_m_s"][0]) * 0.2,
-            float(mapping["wind_vector_m_s"][1]) * 0.2,
+            float(mapping["wind_vector_m_s"][0]) * 0.25,
+            float(mapping["wind_vector_m_s"][1]) * 0.25,
             float(em["velocity_z"]),
         )
         base_fuel = float(em["fuel_amount"])
         base_temp = float(em["temperature"])
-        for kf in keyframes:
-            fr = max(1, min(total_frames, WARMUP_FRAMES + round(kf["fraction"] * (SIM_FRAMES - 1))))
-            fs.fuel_amount = base_fuel * float(kf["fuel_scale"])
-            fs.temperature = base_temp * float(kf["temp_scale"])
+        em_keyframes = em.get("keyframes") or default_keyframes
+        active_frames = []
+        for kf in em_keyframes:
+            fr = max(1, min(total_frames, warmup + round(float(kf["fraction"]) * sim_frames)))
+            sx, sy = kf.get("scale_xy", [1.0, 1.0])
+            flow_obj.scale = (float(sx), float(sy), 1.0)
+            flow_obj.keyframe_insert(data_path="scale", frame=fr)
+            fuel_val = base_fuel * float(kf["fuel_scale"])
+            temp_val = base_temp * float(kf["temp_scale"])
+            fs.fuel_amount = fuel_val
+            fs.temperature = temp_val
             fs.keyframe_insert(data_path="fuel_amount", frame=fr)
             fs.keyframe_insert(data_path="temperature", frame=fr)
+            if fuel_val > 1e-4:
+                active_frames.append(fr)
+        if active_frames and idx == 0:
+            first_fire_frame = min(active_frames)
         fs.fuel_amount = base_fuel
         fs.temperature = base_temp
 
@@ -681,13 +727,17 @@ def main(job_path: str):
     bake_sig = hashlib.sha256(
         json.dumps(
             {
+                "version": "v2_flat_plume",
                 "case": case_digest,
                 "weather": job["weather"],
                 "resolution": resolution,
+                "total_frames": total_frames,
                 "positive": bool(job["positive"]),
-                "wind": mapping["wind_vector_m_s"],
-                "flame_smoke": mapping["flame_smoke"],
-                "emitters": [(e["location"], e["radius_m"]) for e in emitters_spec],
+                "wind": bake_mapping["wind_vector_m_s"],
+                "flame_smoke": bake_mapping["flame_smoke"],
+                "emitters": [
+                    (e["location"], e.get("footprint_xy"), e.get("keyframes")) for e in emitters_spec
+                ],
             },
             sort_keys=True,
         ).encode()
@@ -726,15 +776,19 @@ def main(job_path: str):
 
     # Embers & weather particles stepped deterministically up to target frame.
     if job["positive"]:
-        _ember_particles(bpy, scene, emitters_spec, total_frames)
+        _ember_particles(bpy, scene, emitters_spec, first_fire_frame, total_frames)
     _precipitation_particles(
         bpy, scene, job["weather"], (lx, ly, lz), mapping["wind_vector_m_s"], total_frames
     )
 
-    t_end = float(c.get("duration_s", 10.0))
-    t_frac = float(frame_feature.get("time_s", t_end * 0.8)) / max(t_end, 1e-6)
+    t_end = max(
+        (float(f.get("time_s", 0.0)) for f in all_case_frames),
+        default=float(c.get("duration_s", 10.0)),
+    )
+    t_end = max(t_end, float(c.get("duration_s", 10.0)), 1e-6)
+    t_frac = float(frame_feature.get("time_s", t_end * 0.8)) / t_end
     target_frame = max(
-        WARMUP_FRAMES, min(total_frames, WARMUP_FRAMES + round(t_frac * (SIM_FRAMES - 1)))
+        warmup, min(total_frames, warmup + round(t_frac * sim_frames))
     )
     for fr in range(1, target_frame + 1):
         scene.frame_set(fr)
@@ -963,6 +1017,7 @@ def main(job_path: str):
         "blender_version": bpy.app.version_string,
         "route": "fds_guided_mantaflow",
         "physical_backend": "FDS",
+        "compute": compute_info,
         "volume_file": volume_path.name,
         "output_size": [int(c["width"]), int(c["height"])],
         "samples": scene.cycles.samples,

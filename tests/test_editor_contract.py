@@ -119,6 +119,39 @@ def test_business_templates_have_distinct_geometry_and_feasible_fds_meshes():
     assert len(signatures) == len(TEMPLATES)
 
 
+def test_passive_combustible_objects_emit_ignition_temperature_materials():
+    raw = scene()
+    c = bind_config(SceneConfig().to_dict(), raw)
+    text = fds_input(c)
+    assert "&MATL ID='MATL_WOOD'" in text
+    assert "&SURF ID='FUEL_WOOD'" in text and "IGNITION_TEMPERATURE=" in text
+    assert "&MATL ID='MATL_VEGETATION'" in text
+    assert "SURF_ID='FUEL_WOOD'" in text
+    assert "SURF_ID='INERT'" in text  # walls/ceiling remain inert
+
+
+def test_objects_can_be_placed_near_or_on_origin_without_shaft_error():
+    raw = scene()
+    # Place wooden crate directly at the default room origin (1.2, 1.2)
+    raw["placements"] = [
+        {
+            "asset_id": "wooden_crate_01",
+            "x": 1.2,
+            "y": 1.2,
+            "z": 0.4,
+            "yaw": 0.0,
+            "fuel_type": "木材",
+            "ignition": False,
+        }
+    ]
+    normalized = normalize_scene(raw)
+    assert len(normalized["placements"]) == 1
+    c = bind_config(SceneConfig().to_dict(), normalized)
+    text = fds_input(c)
+    assert "IGNITION_" in text  # auto-ignited when covering origin
+
+
+
 def test_wide_small_flame_template_reproduces_the_screened_configuration():
     from fire_modeling.scene_templates import WIDE_SMALL_FLAME_SCENE, build_template
 

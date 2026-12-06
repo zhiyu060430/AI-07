@@ -248,8 +248,6 @@ def engineering(db, project):
     samples = [s for r in runs for s in sample_views(r)]
     versions = list(db.scalars(select(Version).where(Version.project_id == project)))
     approved = [s for s in samples if s["review_status"] == "approved"]
-    evidence = ROOT / "artifacts/platform/verification.json"
-    tests = read_json(evidence) if evidence.exists() else None
     requirements = [
         ("FR-01/02", "项目与参数化场景", "accounts", "已接入", "账户权限、项目隔离、室内/室外配置"),
         (
@@ -331,13 +329,6 @@ def engineering(db, project):
             "actual": "需压测与连续监控窗口",
             "status": "待证据",
         },
-        {
-            "id": "AT-07",
-            "name": "自动化测试",
-            "target": "覆盖率≥70%",
-            "actual": tests or "尚未登记本次测试报告",
-            "status": "有记录" if tests else "待证据",
-        },
     ]
     files = [
         ("需求规格说明书", "SRS.md"),
@@ -347,7 +338,6 @@ def engineering(db, project):
         ("平台使用与部署手册", "docs/统一平台使用与部署.md"),
         ("开源参考说明", "docs/开源参考与实现映射.md"),
         ("测试计划与报告", "docs/平台测试计划与报告.md"),
-        ("自动化测试记录", "artifacts/platform/verification.json"),
         ("演示PPT", "docs/demo.pptx"),
         ("演示视频", "docs/demo.mp4"),
     ]

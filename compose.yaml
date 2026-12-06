@@ -37,7 +37,8 @@ services:
     image: ai07-modeling:blender
     volumes: *files
     environment:
-      OMP_NUM_THREADS: '2'
+      OMP_NUM_THREADS: ${AI07_OMP_THREADS:-16}
+      BLENDER_THREADS: ${AI07_BLENDER_THREADS:-16}
     entrypoint: [python, -m, fire_modeling.workflow]
     command: [render]
   gpu:

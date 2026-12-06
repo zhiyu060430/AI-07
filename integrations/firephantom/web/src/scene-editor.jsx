@@ -331,8 +331,8 @@ export function subtractBox(box, shaft) {
   return pieces;
 }
 
-function blocksShaft(item, shell) {
-  return overlaps(yawedBox(item), shaftBox(shell));
+function blocksShaft() {
+  return false;
 }
 
 export function boundsOfGas(gas) {
@@ -488,12 +488,8 @@ function footprint(size, x, y) {
 export function spotError(shell, items, size, x, y) {
   if (!shell?.domain || !size || size.length !== 3) return "场景还在加载";
   const [length, width, height] = shell.domain;
-  const [ox, oy] = shell.origin;
-  const half = shell.shaft_half_m || 1;
   const box = footprint(size, x, y);
   if (box[0] < 0.05 || box[1] > length - 0.05 || box[2] < 0.05 || box[3] > width - 0.05 || box[5] > height) return "超出场景";
-  const shaft = [ox - half, ox + half, oy - half, oy + half, 0, height];
-  if (overlaps(box, shaft)) return "挡住火柱";
   if (items.some((other) => overlaps(box, yawedBox(other)))) return "附近没有空位了，先挪开一件";
   return "";
 }

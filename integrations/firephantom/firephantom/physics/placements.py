@@ -369,14 +369,6 @@ def normalize_placements(spec: ScenarioSpec, raw: object, default_fuel: str) -> 
         raise ValueError("placements must be a list")
     if len(raw) > MAX_PACKAGES:
         raise ValueError(f"最多摆 {MAX_PACKAGES} 件")
-    shaft = (
-        spec.origin[0] - SHAFT_HALF,
-        spec.origin[0] + SHAFT_HALF,
-        spec.origin[1] - SHAFT_HALF,
-        spec.origin[1] + SHAFT_HALF,
-        0.0,
-        spec.domain[2],
-    )
     packages = []
     for index, item in enumerate(raw):
         if not isinstance(item, dict):
@@ -395,8 +387,6 @@ def normalize_placements(spec: ScenarioSpec, raw: object, default_fuel: str) -> 
         xb = _aabb(center, size, yaw)
         if not _inside(xb, spec.domain):
             raise ValueError(f"{asset_id} 超出了场景范围")
-        if _overlaps(xb, shaft):
-            raise ValueError(f"{asset_id} 挡住了起火点上方，火柱需要留空")
         path = upload_path(asset_id) if upload else preset_path(asset_id)
         label = preset["label"] if preset else "上传"
         packages.append(

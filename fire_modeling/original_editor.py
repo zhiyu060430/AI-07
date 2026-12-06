@@ -11,7 +11,7 @@ from .io import write_json, sha256, new_directory
 from .quality import inspect_run
 
 
-def run_original(config, root, generation, blender="blender"):
+def run_original(config, root, generation, blender="blender", encode_mp4: bool = False):
     p = upstream()
     module = importlib.import_module("firephantom.physics.blender_scene")
     scene, spec = resolved_scene(config.editor_scene)
@@ -194,23 +194,26 @@ def run_original(config, root, generation, blender="blender"):
                         "frames": timeline,
                     }
                     write_json(video / f"encode-{index}.json", specification)
-                    subprocess.run(
-                        [
-                            blender,
-                            "--background",
-                            "--factory-startup",
-                            "--python",
-                            str(Path(__file__).with_name("video_encode.py")),
-                            "--",
-                            str(video / f"encode-{index}.json"),
-                        ],
-                        check=True,
-                        timeout=180,
-                    )
+                    if encode_mp4:
+                        subprocess.run(
+                            [
+                                blender,
+                                "--background",
+                                "--factory-startup",
+                                "--python",
+                                str(Path(__file__).with_name("video_encode.py")),
+                                "--",
+                                str(video / f"encode-{index}.json"),
+                            ],
+                            check=True,
+                            timeout=180,
+                        )
+                        encoded_meta = {"file": output.name, "sha256": sha256(output), "mp4_ready": True}
+                    else:
+                        encoded_meta = {"file": None, "sha256": None, "mp4_ready": False}
                     videos.append(
                         {
-                            "file": output.name,
-                            "sha256": sha256(output),
+                            **encoded_meta,
                             "viewpoint": view,
                             "weather": weather,
                             "source_frames": frames,

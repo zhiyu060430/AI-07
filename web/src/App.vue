@@ -20,7 +20,7 @@ const nav=[
  {id:'samples',name:'样本与标注',icon:Images},
  {id:'versions',name:'版本与导出',icon:GitBranch},
  {id:'evaluation',name:'效果评价',icon:ChartNoAxesCombined},
- {id:'engineering',name:'系统与验收',icon:ShieldCheck}
+ {id:'engineering',name:'系统状态',icon:ShieldCheck}
 ]
 function hashPage(){const id=location.hash.slice(1)||'overview';return id==='generate'?'simulation':id==='evaluation/detector'?'evaluation':id}
 const page=ref(hashPage())
@@ -28,7 +28,7 @@ const project=ref(new URLSearchParams(location.search).get('project')||'ai07')
 const projects=ref<any[]>([])
 const auth=ref<any>({user:null,setup_required:false,require_login:true,registration_open:true})
 const authReady=ref(false)
-const overview=ref<any>(null),samples=ref<any[]>([]),jobs=ref<any[]>([]),versions=ref<any[]>([]),experiments=ref<any[]>([]),scenes=ref<any[]>([]),events=ref<any[]>([]),settings=ref<any>(null),engineering=ref<any>(null)
+const overview=ref<any>(null),samples=ref<any[]>([]),jobs=ref<any[]>([]),versions=ref<any[]>([]),experiments=ref<any[]>([]),scenes=ref<any[]>([]),events=ref<any[]>([]),settings=ref<any>(null)
 const loading=ref(true),busy=ref(false),error=ref(''),toast=ref(''),sidebarOpen=ref(false),search=ref(''),source=ref('all'),reviewFilter=ref('all'),qualityFilter=ref('all'),samplePage=ref(1),runFilter=ref(new URLSearchParams(location.search).get('run')||'all'),selected=ref<any>(null),selectedJob=ref<any>(null)
 function syncFromHash(){const id=hashPage();if(id===page.value)return;page.value=id;selected.value=null;selectedJob.value=null;sidebarOpen.value=false;error.value=''}
 const loginForm=ref({username:'',password:''}),authError=ref(''),newUser=ref({username:'',password:'',role:'researcher'}),members=ref<any[]>([]),membersLoading=ref(false),membersError=ref('')
@@ -40,14 +40,13 @@ const canBuild=computed(()=>['admin','researcher'].includes(auth.value.user?.rol
 const needsLogin=computed(()=>authReady.value&&auth.value.require_login!==false&&!auth.value.user)
 const localTools=['localhost','127.0.0.1','::1','[::1]'].includes(location.hostname)
 const visibleNav=computed(()=>canManageUsers.value?[...nav,{id:'members',name:'成员管理',icon:Users}]:nav)
-const config=ref<any>({scene_id:'room_demo',scene_type:'indoor',room_size_m:[4,4,3],cell_size_m:.2,fire_center_m:[2,2],fire_size_m:[.8,.8],peak_hrr_kw:100,duration_s:5,ramp_up_s:2,ambient_temperature_c:20,wind_m_s:0,seed:42,width:384,height:384,camera_angles_deg:[25,65],weather:['clear','fog'],plume_steps:45,particles_per_step:10})
-const generate=ref({name:'室内火焰 · 多视角',route:'physics',count:2,enhance:true}),versionForm=ref({run_id:new URLSearchParams(location.search).get('run')||'',name:'v0.1.0',research_snapshot:false}),labelForm=ref({url:'http://127.0.0.1:8080',token:'',auth_type:'Token'})
+const versionForm=ref({run_id:new URLSearchParams(location.search).get('run')||'',name:'v0.1.0',research_snapshot:true}),labelForm=ref({url:'http://127.0.0.1:8080',token:'',auth_type:'Token'})
 const continuousReview=ref(false),labelState=ref<any>(null),labelBusy=ref(false),labelError=ref('')
 const uploadFile=ref<File|null>(null),sourceUrl=ref(''),license=ref(''),showImport=ref(false)
 
-const titles:Record<string,string>={members:'成员管理','scene-editor':'3D 场景编辑',simulation:'仿真与合成',overview:'焰序工作台',generate:'从场景开始，生成可追溯的数据',jobs:'任务中心',samples:'样本与标注',versions:'版本与导出',evaluation:'效果评价',engineering:'系统与验收'}
+const titles:Record<string,string>={members:'成员管理','scene-editor':'3D 场景编辑',simulation:'仿真与合成',overview:'焰序工作台',generate:'从场景开始，生成可追溯的数据',jobs:'任务中心',samples:'样本与标注',versions:'版本与导出',evaluation:'效果评价',engineering:'系统状态'}
 const kickers:Record<string,string>={members:'TEAM',simulation:'SIMULATION',jobs:'JOBS',samples:'SAMPLES',versions:'RELEASES',evaluation:'EVALUATION',engineering:'SYSTEM','scene-editor':'3D STUDIO'}
-const subtitles:Record<string,string>={members:'管理项目成员与角色权限。','scene-editor':'配置 3D 场景与火源，直接进入写实渲染。',simulation:'在 3D 编辑器完成布景与仿真，在此管理数据批次。',jobs:'查看任务队列、实时阶段与执行日志。',samples:'检查候选框、人工审核并同步标注平台。',versions:'将已审核样本冻结为不可变 DVC 快照。',evaluation:'对比真实参照数据，量化分布与检测增益。',engineering:'查看运行状态、外部集成与验收指标。'}
+const subtitles:Record<string,string>={members:'管理项目成员与角色权限。','scene-editor':'配置 3D 场景与火源，直接进入写实渲染。',simulation:'在 3D 编辑器完成布景与仿真，在此管理数据批次。',jobs:'查看任务队列、帧序列回放与执行日志。',samples:'检查候选框、人工审核并同步标注平台。',versions:'将已审核样本冻结为可追溯的数据版本并导出。',evaluation:'对比真实参照数据，量化分布与检测增益。',engineering:'查看计算引擎状态、服务健康度与外部工具集成。'}
 
 const sceneFilter=ref('all')
 const versionScope=ref('batch'),versionScene=ref('aerial'),versionPreview=ref<any>(null),versionPreviewError=ref('')
@@ -100,8 +99,8 @@ async function refresh(quiet=false){
  if(!quiet)loading.value=true
  try{
   const p=project.value
-  const [o,s,j,v,e,t,g,a,c]=await Promise.all([api(`/projects/${p}/overview`),api(`/projects/${p}/samples`),api(`/projects/${p}/jobs`),api(`/projects/${p}/versions`),api(`/projects/${p}/experiments`),api('/settings'),api(`/projects/${p}/engineering`),api(`/projects/${p}/events`),api(`/projects/${p}/scenes`)])
-  overview.value=o;samples.value=s;jobs.value=j;versions.value=v;experiments.value=e;settings.value=t;engineering.value=g;events.value=a;scenes.value=c
+  const [o,s,j,v,e,t,a,c]=await Promise.all([api(`/projects/${p}/overview`),api(`/projects/${p}/samples`),api(`/projects/${p}/jobs`),api(`/projects/${p}/versions`),api(`/projects/${p}/experiments`),api('/settings'),api(`/projects/${p}/events`),api(`/projects/${p}/scenes`)])
+  overview.value=o;samples.value=s;jobs.value=j;versions.value=v;experiments.value=e;settings.value=t;events.value=a;scenes.value=c
   if(page.value==='samples'&&requestedSample){
    const hit=s.find((item:any)=>item.run_id===runFilter.value&&item.sample_id===requestedSample)
    if(hit){requestedSample=null;openSample(hit)}
@@ -149,7 +148,7 @@ async function logout(){
  await api('/logout','POST')
  auth.value=await api('/auth')
  project.value='ai07'
- projects.value=[];overview.value=null;samples.value=[];jobs.value=[];versions.value=[];experiments.value=[];scenes.value=[];events.value=[];settings.value=null;engineering.value=null;selected.value=null;selectedJob.value=null;members.value=[];membersError.value=''
+ projects.value=[];overview.value=null;samples.value=[];jobs.value=[];versions.value=[];experiments.value=[];scenes.value=[];events.value=[];settings.value=null;selected.value=null;selectedJob.value=null;members.value=[];membersError.value=''
  if(!needsLogin.value){projects.value=await api('/projects');await refresh()}
 }
 
@@ -213,7 +212,7 @@ async function createVersion(){
   if(!versionPreview.value?.count)return
   Object.assign(data,{scene:versionScene.value,route:versionScope.value,expected_count:versionPreview.value.count})
  }
- await act(()=>api(`/projects/${project.value}/versions`,'POST',data),'DVC研究快照已发布')
+ await act(()=>api(`/projects/${project.value}/versions`,'POST',data),'数据版本已发布')
 }
 function openSceneVersions(){
  if(datasetScenes.some(scene=>scene.id===sceneFilter.value)){
@@ -279,9 +278,9 @@ onUnmounted(()=>{window.removeEventListener('hashchange',syncFromHash);clearInte
     <h1>高拟真火焰仿真<br><em class="grad-text">与合成数据平台</em></h1>
     <p>3D 场景布景、写实火焰渲染、标注审核与版本导出，一站协作。</p>
     <ul class="auth-points">
-     <li><CheckCircle2 :size="15"/>默认写实 Blender Mantaflow，可选 FDS 物理场</li>
-     <li><CheckCircle2 :size="15"/>161 套内置 CC0 3D 场景资产开箱即用</li>
-     <li><CheckCircle2 :size="15"/>人工审核闭环与 DVC 快照导出</li>
+     <li><CheckCircle2 :size="15"/>三维场景搭建与高拟真火焰、烟雾仿真</li>
+     <li><CheckCircle2 :size="15"/>帧序列在线回放、掩码叠加与人工标注审核</li>
+     <li><CheckCircle2 :size="15"/>可追溯数据版本管理与 COCO / YOLO 一键导出</li>
     </ul>
    </div>
    <div class="auth-card-form">
@@ -353,9 +352,9 @@ onUnmounted(()=>{window.removeEventListener('hashchange',syncFromHash);clearInte
     <div class="page-view" :key="page">
     <template v-if="page==='overview'&&overview">
      <section class="hero-block compact-hero">
-      <span class="kicker">AI-07 · FLAME WORKBENCH</span>
+      <span class="kicker">FLAME WORKBENCH</span>
       <h1 class="display-xl">真实火焰仿真，<em class="grad-text">开箱即用</em></h1>
-      <p class="hero-sub">3D 场景布景、写实 Blender 火焰渲染、人工标注审核与版本导出。</p>
+      <p class="hero-sub">3D 场景布景、火焰物理与写实渲染、人工标注审核与版本导出。</p>
       <div class="hero-actions">
        <a v-if="canBuild" class="primary" :href="editorUrl"><Plus :size="17"/>打开 3D 编辑器</a>
        <button class="secondary" @click="go('samples')">样本审核</button>
@@ -366,14 +365,15 @@ onUnmounted(()=>{window.removeEventListener('hashchange',syncFromHash);clearInte
       <div><span>待审核</span><strong><span v-countup="overview.pending">{{overview.pending}}</span><small>张</small></strong></div>
       <div><span>已通过</span><strong><span v-countup="overview.approved">{{overview.approved}}</span><small>张</small></strong></div>
       <div><span>扩散增强</span><strong><span v-countup="overview.enhanced">{{overview.enhanced}}</span><small>张</small></strong></div>
-      <div><span>真实参照</span><strong>{{overview.real||'0'}}<small>张</small></strong></div>
+      <div><span>真实参照</span><strong><span v-countup="overview.real||0">{{overview.real||0}}</span><small>张</small></strong></div>
      </div>
      <section class="pipeline-section" v-reveal>
       <div class="section-heading"><h2>核心链路</h2></div>
-      <div class="pipeline"><button v-for="(s,i) in settings?.stacks||[]" :key="s.name" @click="go(i<3?'simulation':i===3?'samples':i===4?'versions':'engineering')"><span class="pipeline-num">{{String(i+1).padStart(2,'0')}}</span><span class="pipeline-glyph"><component :is="[Activity,Box,Zap,ScanLine,GitBranch,Layers][i]" :size="20"/></span><strong>{{s.name}}</strong><small>{{s.purpose}}</small></button></div>
+      <div class="pipeline"><button v-for="(s,i) in (settings?.stacks||[]).slice(0,6)" :key="s.name" @click="go(i<3?'simulation':i===3?'samples':i===4?'versions':'engineering')"><span class="pipeline-num">{{String(i+1).padStart(2,'0')}}</span><span class="pipeline-glyph"><component :is="[Activity,Box,Zap,ScanLine,GitBranch,Layers][i%6]" :size="20"/></span><strong>{{s.name}}</strong><small>{{s.purpose}}</small></button></div>
      </section>
      <div class="section-heading gallery-heading" v-reveal><h2>近期样本</h2><button class="text-button" @click="go('samples')">全部样本 <ArrowUpRight :size="15"/></button></div>
-     <div class="sample-gallery overview-gallery reveal-stagger" v-reveal><article v-for="s in featured" :key="s.run_id+s.sample_id" class="sample-tile"><button class="sample-visual" @click="go('samples');selected=s"><img :src="s.url" :alt="s.sample_id" loading="lazy"><span class="image-badge">{{s.source==='diffusion'?'SD增强':sn[s.route]}}</span><span class="image-action"><Eye :size="15"/>查看</span></button><div class="sample-caption"><div><strong>{{s.sample_id}}</strong><span>{{s.width}}×{{s.height}}</span></div><span class="badge" :class="s.review_status">{{sn[s.review_status]}}</span></div></article></div>
+     <div v-if="featured.length" class="sample-gallery overview-gallery reveal-stagger" v-reveal><article v-for="s in featured" :key="s.run_id+s.sample_id" class="sample-tile"><button class="sample-visual" @click="go('samples');selected=s"><img :src="s.url" :alt="s.sample_id" loading="lazy"><span class="image-badge">{{s.source==='diffusion'?'SD增强':sn[s.route]}}</span><span class="image-action"><Eye :size="15"/>查看</span></button><div class="sample-caption"><div><strong>{{s.sample_id}}</strong><span>{{s.width}}×{{s.height}}</span></div><span class="badge" :class="s.review_status">{{sn[s.review_status]}}</span></div></article></div>
+     <p v-else class="empty-inline">暂无已生成样本，前往 3D 编辑器或样本页导入数据。</p>
      <div class="overview-bottom" v-reveal>
       <section class="activity-panel">
        <div class="section-heading"><h2>最近动态</h2><button class="text-button" @click="go('jobs')">任务中心 <ArrowUpRight :size="14"/></button></div>
@@ -426,7 +426,7 @@ onUnmounted(()=>{window.removeEventListener('hashchange',syncFromHash);clearInte
     </template>
 
     <template v-else-if="page==='versions'">
-     <div class="version-layout"><section class="form-panel snapshot-panel"><div class="section-heading"><div><h2>创建研究快照</h2></div><GitBranch :size="20"/></div><form @submit.prevent="createVersion" class="snapshot-form"><label>发布范围<select v-model="versionScope"><option value="batch">单个批次</option><option value="physics">场景合成数据</option><option value="real">场景真实数据</option></select></label><label v-if="versionScope==='batch'">来源批次<select v-model="versionForm.run_id" required><option value="" disabled>选择已审核批次</option><option v-for="r in runs" :key="r.id" :value="r.id">{{r.name}} · 已通过{{r.approved}}/{{r.count}}</option></select></label><template v-if="versionScope!=='batch'"><label>场景<select v-model="versionScene"><option v-for="scene in datasetScenes" :key="scene.id" :value="scene.id">{{scene.label}}</option></select></label></template><p v-if="versionPreview?.source_run_ids" class="context-note">{{versionPreview.source_run_ids.length}} 个源批次 · {{versionPreview.approved}} 张已审核 · {{versionPreview.count}} 张可发布<template v-if="versionPreview.duplicates"> · 去重 {{versionPreview.duplicates}} 张</template></p><div v-if="versionPreview?.conflicts?.length" class="context-note"><p class="message error" role="alert">{{versionPreview.split_error}}</p><details v-for="(conflict,index) in versionPreview.conflicts" :key="conflict.sha256" open><summary>重复图 {{Number(index)+1}}</summary><div class="conflict-previews"><figure v-for="record in conflict.samples" :key="record.run_id+record.sample_id"><div class="conflict-picture" :style="{aspectRatio:record.width+'/'+record.height}"><img :src="record.image" :alt="record.sample_id"><svg :viewBox="`0 0 ${record.width} ${record.height}`" aria-hidden="true"><rect v-for="(box,k) in record.boxes" :key="k" :x="box[0]" :y="box[1]" :width="box[2]-box[0]" :height="box[3]-box[1]"/></svg></div><figcaption><a :href="reviewSampleLink(record.run_id,record.sample_id)" target="_blank" rel="noopener">{{record.run_name}} · 打开审核</a></figcaption></figure></div></details><button type="button" class="secondary small" @click="versionPreviewRefresh++">重新检查</button></div><p v-else-if="versionPreview?.split_error" class="message error" role="alert">{{versionPreview.split_error}}</p><p v-else-if="versionPreview?.splits" class="context-note">训练 {{versionPreview.splits.train}} / 验证 {{versionPreview.splits.val}} / 测试 {{versionPreview.splits.test}} · 同源组不跨集合</p><p v-else-if="versionPreviewError" class="message error" role="alert">{{versionPreviewError}}</p><p v-else class="context-note" role="status">正在核对可发布样本</p><label>版本名称<input v-model="versionForm.name" required pattern="[A-Za-z0-9][A-Za-z0-9_.-]{0,63}"></label><label class="checkbox-label"><input v-model="versionForm.research_snapshot" type="checkbox" required>确认这是研究快照，不代表课程正式验收通过</label><button class="primary" :disabled="busy||!versionPreview?.splits||!canBuild"><GitBranch :size="16"/>{{busy?'DVC提交与备份中…':'冻结并发布DVC快照'}}</button></form><div class="snapshot-foot"><p class="context-note">只纳入人工审核通过的样本。图像、标签和分组被冻结；旧版本不能覆盖。合成数据用于训练补样。验证和测试使用独立的真实数据版本。</p><ol class="compact-steps"><li>检查人工审核、哈希、结构与重复</li><li>保留来源组；真实版本按组划分</li><li>DVC add → Git commit → DVC push</li><li>核验本地备份后开放COCO / YOLO下载</li></ol></div></section><section class="version-history"><div class="section-heading"><div><h2>版本记录</h2></div><span class="quiet-label">{{versions.length}}个快照</span></div><div v-if="!versions.length" class="empty-state"><GitBranch :size="36"/><h3>先审核，再发布</h3><p>没有已审核数据时，平台会阻止发布。</p><button class="text-button" @click="go('samples')">去审核样本 <ArrowRight :size="16"/></button></div><div v-else class="version-grid"><article v-for="v in versions" :key="v.id" class="version-row"><div class="section-heading"><h3>{{v.name}}</h3><span class="badge" :class="v.status">{{v.result.superseded_by?'已替代':v.result.curation_note?'开发诊断':sn[v.status]}}</span></div><p v-if="v.status==='published'">{{v.result.count}}张已审核样本 · COCO / YOLO</p><p v-if="v.result.scene_selection" class="context-note">{{versionSceneName(v.result.scene_selection.scene)}} · {{v.result.scene_selection.route==='real'?'真实':'合成'}} · {{v.result.scene_selection.source_run_ids.length}} 个源批次</p><p v-if="v.result.commit" class="commit-code">Git {{v.result.commit.slice(0,12)}} · {{time(v.created)}}</p><p v-if="v.result.superseded_by" class="context-note">已由 {{v.result.superseded_by.name}} 替代。</p><p v-else-if="v.result.splits" class="context-note">训练{{v.result.splits.train}} / 验证{{v.result.splits.val}} / 测试{{v.result.splits.test}} · 同源组不跨集合</p><p v-if="v.result.split_policy==='training_only'" class="context-note">合成训练包 · 验证与测试使用配套真实数据</p><p v-if="v.result.legacy_synthetic_holdout&&!v.result.superseded_by" class="context-note">历史划分含合成验证图或测试图，重新发布为合成训练包后可下载。</p><p class="context-note">{{v.result.backup||v.result.error}}</p><a v-if="v.status==='published'&&!v.result.superseded_by&&!v.result.legacy_synthetic_holdout" class="secondary small" :href="`/api/versions/${v.id}/download`"><Download :size="15"/>下载数据集</a></article></div></section></div>
+     <div class="version-layout"><section class="form-panel snapshot-panel"><div class="section-heading"><div><h2>发布数据版本</h2></div><GitBranch :size="20"/></div><form @submit.prevent="createVersion" class="snapshot-form"><label>发布范围<select v-model="versionScope"><option value="batch">单个批次</option><option value="physics">场景合成数据</option><option value="real">场景真实数据</option></select></label><label v-if="versionScope==='batch'">来源批次<select v-model="versionForm.run_id" required><option value="" disabled>选择已审核批次</option><option v-for="r in runs" :key="r.id" :value="r.id">{{r.name}} · 已通过 {{r.approved}}/{{r.count}}</option></select></label><template v-if="versionScope!=='batch'"><label>场景<select v-model="versionScene"><option v-for="scene in datasetScenes" :key="scene.id" :value="scene.id">{{scene.label}}</option></select></label></template><p v-if="versionPreview?.source_run_ids" class="context-note">{{versionPreview.source_run_ids.length}} 个源批次 · {{versionPreview.approved}} 张已审核 · {{versionPreview.count}} 张可发布<template v-if="versionPreview.duplicates"> · 去重 {{versionPreview.duplicates}} 张</template></p><div v-if="versionPreview?.conflicts?.length" class="context-note"><p class="message error" role="alert">{{versionPreview.split_error}}</p><details v-for="(conflict,index) in versionPreview.conflicts" :key="conflict.sha256" open><summary>重复图 {{Number(index)+1}}</summary><div class="conflict-previews"><figure v-for="record in conflict.samples" :key="record.run_id+record.sample_id"><div class="conflict-picture" :style="{aspectRatio:record.width+'/'+record.height}"><img :src="record.image" :alt="record.sample_id"><svg :viewBox="`0 0 ${record.width} ${record.height}`" aria-hidden="true"><rect v-for="(box,k) in record.boxes" :key="k" :x="box[0]" :y="box[1]" :width="box[2]-box[0]" :height="box[3]-box[1]"/></svg></div><figcaption><a :href="reviewSampleLink(record.run_id,record.sample_id)" target="_blank" rel="noopener">{{record.run_name}} · 打开审核</a></figcaption></figure></div></details><button type="button" class="secondary small" @click="versionPreviewRefresh++">重新检查</button></div><p v-else-if="versionPreview?.split_error" class="message error" role="alert">{{versionPreview.split_error}}</p><p v-else-if="versionPreview?.splits" class="context-note">训练 {{versionPreview.splits.train}} / 验证 {{versionPreview.splits.val}} / 测试 {{versionPreview.splits.test}} · 同源组不跨集合</p><p v-else-if="versionPreviewError" class="message error" role="alert">{{versionPreviewError}}</p><p v-else-if="versionScope==='batch'&&!versionForm.run_id" class="context-note">请先选择包含已审核样本的批次。</p><p v-else class="context-note" role="status">正在核对可发布样本…</p><label>版本名称<input v-model="versionForm.name" required pattern="[A-Za-z0-9][A-Za-z0-9_.-]{0,63}"></label><button class="primary" :disabled="busy||!versionPreview?.splits||!canBuild"><GitBranch :size="16"/>{{busy?'正在冻结并打包…':'发布数据版本'}}</button></form><div class="snapshot-foot"><p class="context-note">仅纳入人工审核通过的样本，发布后版本不可覆盖，支持导出标准 COCO / YOLO 数据集。</p><ol class="compact-steps"><li>校验审核状态、结构完整性与重复图像</li><li>按同源组划分训练 / 验证 / 测试集</li><li>生成不可变版本记录并完成本地归档</li><li>开放 COCO / YOLO 数据包下载</li></ol></div></section><section class="version-history"><div class="section-heading"><div><h2>版本记录</h2></div><span class="quiet-label">{{versions.length}} 个版本</span></div><div v-if="!versions.length" class="empty-state"><GitBranch :size="36"/><h3>先审核，再发布</h3><p>完成样本审核后，即可在此冻结并导出数据集版本。</p><button class="text-button" @click="go('samples')">去审核样本 <ArrowRight :size="16"/></button></div><div v-else class="version-grid"><article v-for="v in versions" :key="v.id" class="version-row"><div class="section-heading"><h3>{{v.name}}</h3><span class="badge" :class="v.status">{{v.result.superseded_by?'已替代':sn[v.status]}}</span></div><p v-if="v.status==='published'">{{v.result.count}} 张已审核样本 · COCO / YOLO</p><p v-if="v.result.scene_selection" class="context-note">{{versionSceneName(v.result.scene_selection.scene)}} · {{v.result.scene_selection.route==='real'?'真实':'合成'}} · {{v.result.scene_selection.source_run_ids.length}} 个源批次</p><p class="context-note">{{time(v.created)}}</p><p v-if="v.result.superseded_by" class="context-note">已由 {{v.result.superseded_by.name}} 替代。</p><p v-else-if="v.result.splits" class="context-note">训练 {{v.result.splits.train}} / 验证 {{v.result.splits.val}} / 测试 {{v.result.splits.test}}</p><p v-if="v.result.split_policy==='training_only'" class="context-note">合成训练包 · 验证与测试使用配套真实数据</p><p v-if="v.result.legacy_synthetic_holdout&&!v.result.superseded_by" class="context-note">历史划分含合成验证或测试图，重新发布后可下载。</p><p v-if="v.result.error" class="message error">{{v.result.error}}</p><a v-if="v.status==='published'&&!v.result.superseded_by&&!v.result.legacy_synthetic_holdout" class="secondary small" :href="`/api/versions/${v.id}/download`"><Download :size="15"/>下载数据集</a></article></div></section></div>
     </template>
 
     <template v-else-if="page==='evaluation'">
@@ -449,15 +449,18 @@ onUnmounted(()=>{window.removeEventListener('hashchange',syncFromHash);clearInte
      </section>
     </template>
 
-    <template v-else-if="page==='engineering'&&engineering">
-     <div class="engineering-top" v-reveal>
+    <template v-else-if="page==='engineering'">
+     <div v-if="settings" class="engineering-top" v-reveal>
       <section class="runtime-panel">
-       <div class="section-heading"><div><span class="sec-kicker">RUNTIME</span><h2>服务状态</h2></div><span class="badge neutral">{{settings?.database}}</span></div>
-       <div class="integration-list"><div v-for="s in settings?.stacks||[]" :key="s.name"><span class="integration-glyph"><component :is="[Activity,Box,Zap,ScanLine,GitBranch,Layers][settings?.stacks.indexOf(s)]" :size="16"/></span><strong>{{s.name}}</strong><span>{{s.purpose}}</span><span class="badge" :class="s.status==='ready'||s.status==='worker'?'approved':'pending'">{{s.status==='ready'?'就绪':s.status==='worker'?'在线':s.status==='configure'?'待配置':'离线'}}</span></div></div>
-       <div class="button-row external-tools"><a href="/docs" target="_blank" class="text-button">OpenAPI <ArrowUpRight :size="14"/></a><a v-if="localTools" href="http://localhost:9090" target="_blank" class="text-button">Prometheus <ArrowUpRight :size="14"/></a><a v-if="localTools" href="http://localhost:3001" target="_blank" class="text-button">Grafana <ArrowUpRight :size="14"/></a><a v-if="localTools" href="http://localhost:9000" target="_blank" class="text-button">SonarQube <ArrowUpRight :size="14"/></a></div>
+       <div class="section-heading"><div><span class="sec-kicker">RUNTIME</span><h2>计算引擎与服务状态</h2></div><span class="badge" :class="settings.worker?.online?'approved':'pending'">{{settings.worker?.online?'渲染引擎在线':'渲染引擎离线'}}</span></div>
+       <div class="integration-list"><div v-for="(s,i) in settings.stacks||[]" :key="s.name"><span class="integration-glyph"><component :is="[Activity,Box,Zap,ScanLine,GitBranch,Layers][i%6]" :size="16"/></span><strong>{{s.name}}</strong><span>{{s.purpose}}</span><span class="badge" :class="s.status==='ready'||s.status==='worker'?'approved':'pending'">{{s.status==='ready'?'就绪':s.status==='worker'?'在线':s.status==='configure'?'待配置':'离线'}}</span></div></div>
+       <details class="integration-details dev-links">
+        <summary>开发者与运维入口</summary>
+        <div class="button-row external-tools"><a href="/docs" target="_blank" class="text-button">OpenAPI 文档 <ArrowUpRight :size="14"/></a><a v-if="localTools" href="http://localhost:9090" target="_blank" class="text-button">Prometheus <ArrowUpRight :size="14"/></a><a v-if="localTools" href="http://localhost:3001" target="_blank" class="text-button">Grafana <ArrowUpRight :size="14"/></a><a v-if="localTools" href="http://localhost:9000" target="_blank" class="text-button">SonarQube <ArrowUpRight :size="14"/></a></div>
+       </details>
       </section>
       <section v-if="canManageUsers" class="form-panel">
-       <div class="section-heading"><div><span class="sec-kicker">INTEGRATION</span><h2>Label Studio</h2></div><Settings2 :size="17"/></div>
+       <div class="section-heading"><div><span class="sec-kicker">INTEGRATION</span><h2>Label Studio 标注同步</h2></div><Settings2 :size="17"/></div>
        <form class="stacked-form" @submit.prevent="act(()=>api('/settings/label-studio','POST',labelForm),'配置已保存')">
         <label>服务地址<input v-model="labelForm.url" placeholder="http://127.0.0.1:8080" required></label>
         <div class="form-grid"><label>认证方式<select v-model="labelForm.auth_type"><option value="Token">Legacy Token</option><option value="Bearer">Bearer Token</option></select></label><label>访问令牌<input type="password" v-model="labelForm.token" autocomplete="off" required></label></div>
@@ -465,10 +468,7 @@ onUnmounted(()=>{window.removeEventListener('hashchange',syncFromHash);clearInte
        </form>
       </section>
      </div>
-     <section class="criteria-section" v-reveal>
-      <div class="section-heading"><div><span class="sec-kicker">ACCEPTANCE</span><h2>验收指标</h2></div></div>
-      <div class="data-table-wrap"><table><thead><tr><th>指标</th><th>目标</th><th>当前证据</th><th>结论</th></tr></thead><tbody><tr v-for="c in engineering.criteria" :key="c.id"><td><strong>{{c.name}}</strong><small>{{c.id}}</small></td><td>{{c.target}}</td><td><p>{{evidenceText(c.actual)}}</p><details v-if="c.actual&&typeof c.actual==='object'" class="evidence-raw"><summary>查看原始数据</summary><pre>{{JSON.stringify(c.actual,null,1)}}</pre></details></td><td><span class="badge pending">{{c.status}}</span></td></tr></tbody></table></div>
-     </section>
+     <div v-else class="empty-state"><Activity :size="36"/><h2>正在获取系统状态…</h2><p>请稍候或点击右上角刷新。</p></div>
     </template>
     </div>
    </div>

@@ -25,7 +25,34 @@ def playback_metadata(item, fps=12):
     return {**item, "fps": fps, "playback_duration_s": end / fps, "timeline": timeline}
 
 
-def render_video(config, root, blender="blender", renderer=None):
+def encode_video_file(out: Path, index: int, blender: str = "blender"):
+    spec_path = out / f"encode-{index}.json"
+    if not spec_path.is_file():
+        raise ValueError("缺少视频编码清单")
+    spec = read_json(spec_path)
+    output = Path(spec["output"])
+    with (out / f"encode-{index}.log").open("w", encoding="utf-8") as log:
+        subprocess.run(
+            [
+                blender,
+                "--background",
+                "--factory-startup",
+                "--python",
+                str(Path(__file__).with_name("video_encode.py")),
+                "--",
+                str(spec_path),
+            ],
+            stdout=log,
+            stderr=subprocess.STDOUT,
+            check=True,
+            timeout=300,
+        )
+    if not output.is_file() or output.stat().st_size < 100:
+        raise ValueError("MP4编码结果不存在")
+    return {"file": output.name, "sha256": sha256(output), "mp4_ready": True}
+
+
+def render_video(config, root, blender="blender", renderer=None, encode_mp4: bool = True):
     physics = root / "physics"
     handoff = read_json(physics / "handoff.json")
     if SceneConfig.from_dict(handoff["config"]) != config:
@@ -154,30 +181,15 @@ def render_video(config, root, blender="blender", renderer=None):
             "output": str(output.resolve()),
         }
         write_json(out / f"encode-{v}.json", spec)
-        progress("MP4编码", view)
-        with (out / f"encode-{v}.log").open("w", encoding="utf-8") as log:
-            subprocess.run(
-                [
-                    blender,
-                    "--background",
-                    "--factory-startup",
-                    "--python",
-                    str(Path(__file__).with_name("video_encode.py")),
-                    "--",
-                    str(out / f"encode-{v}.json"),
-                ],
-                stdout=log,
-                stderr=subprocess.STDOUT,
-                check=True,
-                timeout=300,
-            )
-        if not output.is_file() or output.stat().st_size < 100:
-            raise ValueError("MP4编码结果不存在")
+        if encode_mp4:
+            progress("MP4编码", view)
+            encoded_meta = encode_video_file(out, v, blender)
+        else:
+            encoded_meta = {"file": None, "sha256": None, "mp4_ready": False}
         videos.append(
             {
                 "viewpoint": view,
-                "file": output.name,
-                "sha256": sha256(output),
+                **encoded_meta,
                 "weather": config.physical_weather,
                 "source_frames": len(timeline),
                 "start_s": timeline[0]["time_s"],
@@ -265,9 +277,10 @@ def validate_video(root, config):
     if not video.get("videos"):
         raise ValueError("缺少视频")
     for item in video["videos"]:
-        path = resolve_artifact(root / "video", item["file"])
-        if path.suffix != ".mp4" or sha256(path) != item["sha256"]:
-            raise ValueError("视频校验失败")
+        if item.get("file"):
+            path = resolve_artifact(root / "video", item["file"])
+            if path.suffix != ".mp4" or sha256(path) != item["sha256"]:
+                raise ValueError("视频校验失败")
         if len(item["timeline"]) < 2:
             raise ValueError("视频缺少时间序列")
         for entry in item["timeline"]:

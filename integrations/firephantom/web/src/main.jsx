@@ -813,20 +813,29 @@ function readPresets() {
   return Array.isArray(stored) ? stored.filter((item) => item && item.id && item.name && item.config) : [];
 }
 
-function GenerationSettings({ catalog, environment, form, setForm, submitting, blocked, onSubmit, notify }) {
+function GenerationSettings({ catalog, environment, physicalMode = false, duration = 12, form, setForm, submitting, blocked, onSubmit, notify }) {
   const [presets, setPresets] = useState(readPresets);
   const [presetName, setPresetName] = useState("");
   const set = (key, value) => setForm((current) => ({ ...current, [key]: value }));
   const toggle = (key, name) => set(key, form[key].includes(name) ? form[key].filter((item) => item !== name) : [...form[key], name]);
-  const size = generationSize(catalog, form);
+  const weatherOptions = physicalMode ? catalog.weathers.filter((w) => w !== "雪") : catalog.weathers;
+  const activeWeathers = form.weathers.filter((w) => weatherOptions.includes(w));
+  const effectiveForm = physicalMode ? { ...form, weathers: activeWeathers, augmentations: [] } : form;
+  const size = generationSize(catalog, effectiveForm);
+  const minFrames = physicalMode ? 2 : 1;
   const maxFrames = catalog.frame_count?.max || 48;
   const frames = Number(form.frame_count);
-  const ready = size.combos > 0 && Number.isInteger(frames) && frames >= 1 && frames <= maxFrames && size.samples <= 20000 && !blocked;
-  const skyHint = environment === "室内"
-    ? "这一烘是室内天空：顶盖盖住了雨雪落下的范围。雨雪落在顶上，地面保持干燥。火焰仍跟着天气，雨更凉、烟更多，雪稍凉。"
+  const fdsComboCount = Math.max(1, Number(form.count) || 1) * activeWeathers.length;
+  const fdsTooMany = physicalMode && fdsComboCount > 8;
+  const indoor = environment === "室内";
+  const intervalS = physicalMode && frames >= 2 && Number(duration) > 0 ? Number(duration) / (frames - 1) : null;
+  const effectiveFps = intervalS ? 1 / intervalS : null;
+  const ready = size.combos > 0 && Number.isInteger(frames) && frames >= minFrames && frames <= maxFrames && size.samples <= 20000 && !fdsTooMany && !blocked;
+  const skyHint = indoor
+    ? "室内场景：顶盖遮挡雨雪，地面保持干燥；风速在室内自动归零。"
     : environment === "室外"
-      ? "这一烘是室外天空。雨雪进到场地里，地面会湿或积雪。火焰跟着天气，雨更凉、烟更多，雪稍凉。"
-      : "天空跟着顶盖。顶盖盖住雨雪落下的范围时是室内光，否则是室外光。晴、雨、雪都可以选。";
+      ? "室外场景：气象与风场直接作用于火焰和烟羽。"
+      : "根据顶盖自动判断室内/室外光照与气象。";
   const savePreset = () => {
     const name = presetName.trim();
     if (!name) return;
@@ -835,29 +844,32 @@ function GenerationSettings({ catalog, environment, form, setForm, submitting, b
   };
   const presetPicker = presets.length > 0 && <select className="preset-picker" value="" aria-label="生成预设" onChange={(event) => { const preset = presets.find((item) => item.id === event.target.value); if (preset) setForm({ ...INITIAL_GENERATION, ...preset.config }); }}><option value="">生成预设</option>{presets.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}</select>;
   return <>
-    <Panel title="仿真" actions={presetPicker}>
-      <Field label="风速" unit="m/s"><input type="number" min="0" max="100" step="0.1" value={form.wind_speed} onChange={(event) => set("wind_speed", event.target.value)} /></Field>
+    <Panel title="环境条件" actions={presetPicker}>
+      <Field label="风速" unit="m/s"><input type="number" min="0" max="100" step="0.1" disabled={indoor} value={indoor ? 0 : form.wind_speed} onChange={(event) => set("wind_speed", event.target.value)} /></Field>
+      {indoor && <p className="field-hint">室内房间火灾默认无外部来流风。</p>}
       <Field label="温度" unit="°C"><input type="number" min="-80" max="100" step="0.1" value={form.temperature} onChange={(event) => set("temperature", event.target.value)} /></Field>
       <Field label="湿度" unit="%"><input type="number" min="0" max="100" step="1" value={form.humidity} onChange={(event) => set("humidity", event.target.value)} /></Field>
     </Panel>
-    <Panel title="输出" hint={skyHint}>
-      <ChoiceGroup label="天气" options={catalog.weathers} selected={size.weathers} onToggle={(name) => toggle("weathers", name)} />
+    <Panel title="输出设置" hint={skyHint}>
+      <ChoiceGroup label="天气" options={weatherOptions} selected={activeWeathers} onToggle={(name) => toggle("weathers", name)} />
       <ChoiceGroup label="视角" options={catalog.viewpoints} selected={form.viewpoints} onToggle={(name) => toggle("viewpoints", name)} />
-      <Field label="每视角帧数" unit={`1-${maxFrames}`}><input type="number" min="1" max={maxFrames} step="1" value={form.frame_count} onChange={(event) => set("frame_count", event.target.value)} /></Field>
-      <ChoiceGroup label="增强（另存派生样本）" options={catalog.augmentations} selected={form.augmentations} onToggle={(name) => toggle("augmentations", name)} />
+      <Field label="每视角帧数" unit={`${minFrames}-${maxFrames}`}><input type="number" min={minFrames} max={maxFrames} step="1" value={form.frame_count} onChange={(event) => set("frame_count", event.target.value)} /></Field>
+      {intervalS != null && <p className="field-hint">将在 {duration} 秒求解时间内均匀抽取 {frames} 帧（约每 {intervalS.toFixed(2)} 秒采 1 帧，{effectiveFps.toFixed(1)} fps）。</p>}
+      {!physicalMode && <ChoiceGroup label="增强（另存派生样本）" options={catalog.augmentations} selected={form.augmentations} onToggle={(name) => toggle("augmentations", name)} />}
     </Panel>
     <Panel title="高级" defaultOpen={false}>
       <Field label="种子"><input type="number" min="0" step="1" value={form.seed} placeholder="按参数推导" onChange={(event) => set("seed", event.target.value)} /></Field>
       <Field label="最小火焰占比"><input type="number" min="0" max="0.5" step="0.001" value={form.min_flame_area} onChange={(event) => set("min_flame_area", event.target.value)} /></Field>
-      <Field label="重复烘焙"><input type="number" min="1" max="100" step="1" value={form.count} onChange={(event) => set("count", event.target.value)} /></Field>
-      <Field label="每次加风" unit="m/s"><input type="number" min="0" max="100" step="0.1" value={form.wind_step} onChange={(event) => set("wind_step", event.target.value)} /></Field>
+      <Field label="重复次数"><input type="number" min="1" max={physicalMode ? 8 : 100} step="1" value={form.count} onChange={(event) => set("count", event.target.value)} /></Field>
+      {!indoor && <Field label="每次加风" unit="m/s"><input type="number" min="0" max="100" step="0.1" value={form.wind_step} onChange={(event) => set("wind_step", event.target.value)} /></Field>}
       <div className="preset-save"><input value={presetName} maxLength={60} placeholder="把这组参数存成生成预设" onChange={(event) => setPresetName(event.target.value)} /><button type="button" className="secondary-button" onClick={savePreset}>保存</button></div>
     </Panel>
     <div className="be-submit">
       {blocked && <p className="stage-note">{blocked}</p>}
+      {fdsTooMany && <p className="stage-note">FDS 单次最多提交 8 组独立工况（当前 {fdsComboCount} 组）</p>}
       {size.samples > 20000 && <p className="stage-note">一次最多 20000 个样本</p>}
-      <button className="primary-button" type="button" disabled={!ready || submitting} onClick={onSubmit}>{submitting ? <LoaderCircle size={15} className="spin" /> : <Play size={14} fill="currentColor" />}生成 {size.combos} 组 · {size.samples} 个样本</button>
-      <p className="field-hint">未保存的摆放会先保存成新版本再提交。</p>
+      <button className="primary-button" type="button" disabled={!ready || submitting} onClick={onSubmit}>{submitting ? <LoaderCircle size={15} className="spin" /> : <Play size={14} fill="currentColor" />}开始仿真 · {size.combos} 组 · {size.samples} 帧</button>
+      <p className="field-hint">未保存的摆放会自动保存为新版本后提交。</p>
     </div>
   </>;
 }
@@ -969,7 +981,7 @@ function ComboDrawer({ combo, job, datasetId, onClose, admit, rerun }) {
   const toggle = (id) => setPicked((list) => (list.includes(id) ? list.filter((item) => item !== id) : [...list, id]));
   const boxes = (detail?.reviewed_objects || detail?.auto_objects || []);
   const running = ["queued", "running"].includes(job.state);
-  return createPortal(<div className="drawer" role="dialog" aria-label="组合结果">
+  return createPortal(<div className="drawer scene-editor-drawer" role="dialog" aria-label="组合结果">
     <button className="scrim" type="button" aria-label="关闭" onClick={onClose} />
     <section className="drawer-sheet">
       <div className="surface-head"><div className="surface-title"><div><h2>{combo.scene} · {combo.weather} · {combo.viewpoint}</h2><p>{combo.frames} 帧 · {samples.length} 个样本</p></div></div><button className="icon-button" type="button" aria-label="关闭" onClick={onClose}><X size={15} /></button></div>
@@ -979,7 +991,6 @@ function ComboDrawer({ combo, job, datasetId, onClose, admit, rerun }) {
           {overlay && <img className="mask-overlay" src={sampleFile(current, "mask.png")} alt="" />}
           {overlay && <svg className="box-overlay" viewBox={`0 0 ${boxes[0]?.image_width || 256} ${boxes[0]?.image_height || 256}`} preserveAspectRatio="none">{boxes.map((obj, index) => <rect key={index} x={obj.bbox[0]} y={obj.bbox[1]} width={obj.bbox[2]} height={obj.bbox[3]} />)}</svg>}
         </div>}
-        {combo.video_url && <video key={combo.video_url} src={combo.video_url} autoPlay loop muted playsInline controls aria-label="这一组的视频" />}
       </div>
       <div className="drawer-tools">
         <label className="check-chip"><input type="checkbox" checked={overlay} onChange={(event) => setOverlay(event.target.checked)} /><span>{overlay && <Check size={12} />}掩码和框</span></label>

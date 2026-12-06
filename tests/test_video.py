@@ -76,3 +76,45 @@ def test_video_worker_and_reused_generation_have_separate_plans(tmp_path, monkey
     p["source_simulation_id"] = "../../escape"
     with pytest.raises(ValueError):
         worker.command_plan({"id": "d" * 24, "kind": "generate", "payload": p})
+
+
+def test_video_supports_frame_sequence_without_mp4_and_on_demand_encode(tmp_path, monkeypatch):
+    c = SceneConfig(width=64, height=64)
+    volume = tmp_path / "physics/volume"
+    volume.mkdir(parents=True)
+    frames = []
+    for i in range(2):
+        path = volume / f"{i}.npz"
+        path.write_bytes(bytes([i + 1]))
+        frames.append({"time_s": float(i), "file": path.name, "sha256": sha256(path)})
+    write_json(
+        volume / "volume.json",
+        {"schema": "ai07.fds-volume.v1", "status": "success", "frames": frames},
+    )
+    write_json(
+        tmp_path / "physics/handoff.json",
+        {"config": c.to_dict(), "volume_sha256": sha256(volume / "volume.json")},
+    )
+
+    class Engine:
+        def render(self, request):
+            return RenderResult(
+                Image.new("RGB", (64, 64)), Image.new("L", (64, 64)), "fds_openvdb_volume"
+            )
+
+    called = []
+
+    def encode(args, **kw):
+        called.append(args)
+        spec = read_json(Path(args[-1]))
+        Path(spec["output"]).write_bytes(b"fake-on-demand-mp4" * 20)
+
+    monkeypatch.setattr(video.subprocess, "run", encode)
+    result = video.render_video(c, tmp_path, renderer=Engine(), encode_mp4=False)
+    assert not called
+    assert result["videos"][0]["file"] is None
+    assert result["videos"][0]["mp4_ready"] is False
+    video.validate_video(tmp_path, read_json(tmp_path / "physics/handoff.json")["config"])
+    encoded = video.encode_video_file(tmp_path / "video", 0)
+    assert len(called) == 1
+    assert encoded["file"] == "camera-0.mp4" and encoded["mp4_ready"] is True

@@ -151,6 +151,59 @@ def bind_config(base, raw):
     return SceneConfig.from_dict(config)
 
 
+COMBUSTIBLE_MATERIALS = {
+    "木材": {
+        "key": "WOOD",
+        "ignition_temp_c": 300.0,
+        "hrrpua": 350.0,
+        "conductivity": 0.13,
+        "specific_heat": 1.7,
+        "density": 450.0,
+        "thickness": 0.008,
+    },
+    "汽油": {
+        "key": "GASOLINE",
+        "ignition_temp_c": 210.0,
+        "hrrpua": 1200.0,
+        "conductivity": 0.12,
+        "specific_heat": 2.1,
+        "density": 740.0,
+        "thickness": 0.004,
+    },
+    "塑料": {
+        "key": "PLASTIC",
+        "ignition_temp_c": 330.0,
+        "hrrpua": 650.0,
+        "conductivity": 0.18,
+        "specific_heat": 1.5,
+        "density": 950.0,
+        "thickness": 0.006,
+    },
+    "植被": {
+        "key": "VEGETATION",
+        "ignition_temp_c": 260.0,
+        "hrrpua": 300.0,
+        "conductivity": 0.10,
+        "specific_heat": 1.6,
+        "density": 350.0,
+        "thickness": 0.005,
+    },
+    "化学品": {
+        "key": "CHEMICAL",
+        "ignition_temp_c": 230.0,
+        "hrrpua": 1000.0,
+        "conductivity": 0.14,
+        "specific_heat": 1.8,
+        "density": 850.0,
+        "thickness": 0.005,
+    },
+}
+
+
+def _material_spec(fuel: str) -> dict:
+    return COMBUSTIBLE_MATERIALS.get(fuel, COMBUSTIBLE_MATERIALS["木材"])
+
+
 def solver_boxes(config):
     scene, spec = resolved_scene(config.editor_scene)
     module = upstream()
@@ -160,11 +213,13 @@ def solver_boxes(config):
         if box.role == "ignition":
             continue
         # role='fuel'（如罐体）是可燃结构，必须作为燃烧体进入求解；旧实现误将其当惰性实体
+        is_fuel_structure = box.role == "fuel"
         result.append(
             {
                 "name": f"structure_{i}",
                 "bounds": list(box.xb),
-                "fuel": scene["origin_fuel"] if box.role == "fuel" else None,
+                "fuel": scene["origin_fuel"] if is_fuel_structure else None,
+                "ignited": is_fuel_structure,
             }
         )
     for i, item in enumerate(
@@ -174,7 +229,8 @@ def solver_boxes(config):
             {
                 "name": f"object_{i}",
                 "bounds": item["xb"],
-                "fuel": item.get("fuel_type") if item.get("ignition") else None,
+                "fuel": item.get("fuel_type"),
+                "ignited": bool(item.get("ignition")),
             }
         )
     snapped = []
@@ -206,7 +262,7 @@ def editor_fds_input(config):
             return False
         return a[4] <= z < a[5]
 
-    ignited = [b for b in boxes if b["fuel"]]
+    ignited = [b for b in boxes if b.get("ignited")]
     buried = any(_buries_burner(b) for b in boxes)
     auto_note = None
     if buried and not ignited:
@@ -224,8 +280,8 @@ def editor_fds_input(config):
             boxes = solver_boxes(
                 replace(config, editor_scene={**config.editor_scene, "placements": patched})
             )
-            ignited = [b for b in boxes if b["fuel"]]
-            auto_note = f"起火点被结构掩埋；已自动将火源落到最近可燃物「{placed.get('name') or placed.get('asset_id')}」"
+            ignited = [b for b in boxes if b.get("ignited")]
+            auto_note = f"起火点被结构/物件覆盖；已自动将火源落到最近可燃物「{placed.get('name') or placed.get('asset_id')}」"
         else:
             raise ValueError(
                 "起火点被结构/物件掩埋，且场景中没有任何可燃物可以承接火源——请移动起火点、移开结构或添加一件可燃物后再提交"
@@ -263,10 +319,25 @@ def editor_fds_input(config):
             f"&RAMP ID='{object_ramp}', T={t:g}, F={f} /"
             for t, f in ((0, 0), (config.secondary_ramp_up_s, 1), (config.duration_s, 1))
         )
+    emitted_materials = set()
+    for box in boxes:
+        if box.get("fuel") and (not box.get("ignited") or not box["name"].startswith("structure_")):
+            mat = _material_spec(box["fuel"])
+            key = mat["key"]
+            if key not in emitted_materials:
+                emitted_materials.add(key)
+                lines.append(
+                    f"&MATL ID='MATL_{key}', CONDUCTIVITY={mat['conductivity']:g}, "
+                    f"SPECIFIC_HEAT={mat['specific_heat']:g}, DENSITY={mat['density']:g} /"
+                )
+                lines.append(
+                    f"&SURF ID='FUEL_{key}', MATL_ID='MATL_{key}', THICKNESS={mat['thickness']:g}, "
+                    f"IGNITION_TEMPERATURE={mat['ignition_temp_c']:g}, HRRPUA={mat['hrrpua']:g}, "
+                    f"BACKING='INSULATED' /"
+                )
     for i, box in enumerate(boxes):
         bounds = ",".join(f"{n:g}" for n in box["bounds"])
-        surface = "INERT"
-        if box["fuel"]:
+        if box.get("ignited"):
             a = box["bounds"]
             if box["name"].startswith("structure_"):
                 # 顶面＋四侧全部燃烧：按真实燃烧面积分摊，保证总 HRR 回到标称值
@@ -284,9 +355,15 @@ def editor_fds_input(config):
                     f"&OBST ID='{box['name']}', XB={bounds}, SURF_IDS='{surface}','{surface}','INERT' /"
                 )
             else:
-                lines.append(
-                    f"&OBST ID='{box['name']}', XB={bounds}, SURF_IDS='{surface}','INERT','INERT' /"
+                side_surf = (
+                    f"FUEL_{_material_spec(box['fuel'])['key']}" if box.get("fuel") else "INERT"
                 )
+                lines.append(
+                    f"&OBST ID='{box['name']}', XB={bounds}, SURF_IDS='{surface}','{side_surf}','INERT' /"
+                )
+        elif box.get("fuel"):
+            mat = _material_spec(box["fuel"])
+            lines.append(f"&OBST ID='{box['name']}', XB={bounds}, SURF_ID='FUEL_{mat['key']}' /")
         else:
             lines.append(f"&OBST ID='{box['name']}', XB={bounds}, SURF_ID='INERT' /")
     if auto_note:

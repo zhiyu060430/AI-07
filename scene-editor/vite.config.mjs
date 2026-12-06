@@ -18,7 +18,6 @@ export default {
     .replace('"./scene-editor.jsx"',JSON.stringify(path.join(upstream,'scene-editor.jsx')))
     .replace('return `/api/v1/samples/','return `${compatibilityPrefix}/samples/')
     .replace('href={`#/jobs/${job.job_id}`}','href={`/?project=${bridgeProject}&job=${job.job_id}#jobs`}')
-   code=code.replace('onSubmit, notify }) {','onSubmit, notify, physicalMode = false }) {').replace('const skyHint = environment ===',`const skyHint = physicalMode ? "FDS气象条件进入物理求解；当前雨滴为液态近似，不等于材料受潮或熄灭模型。图像增强在数据合成中单独运行。" : environment ===`)
    code=`import {originalApi as api,compatibilityPrefix,bridgeProject} from ${JSON.stringify(path.join(root,'original-api.js'))};\n`+code+'\nexport {GenerationSettings,SceneRuns,INITIAL_GENERATION};'
    return await transformWithEsbuild(code,path.join(upstream,'original-panels.jsx'),{loader:'jsx',jsx:'automatic'})
   }

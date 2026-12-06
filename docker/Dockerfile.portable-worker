@@ -5,7 +5,7 @@ FROM ${ENGINE_IMAGE} AS engines
 FROM ${API_IMAGE} AS api
 FROM ${BASE_IMAGE}
 WORKDIR /app
-ENV AI07_ROOT=/app PYTHONUNBUFFERED=1 PYTHONDONTWRITEBYTECODE=1 OMP_NUM_THREADS=2
+ENV AI07_ROOT=/app PYTHONUNBUFFERED=1 PYTHONDONTWRITEBYTECODE=1 OMP_NUM_THREADS=16 BLENDER_THREADS=16
 RUN --mount=type=cache,target=/var/cache/apt,sharing=locked --mount=type=cache,target=/var/lib/apt/lists,sharing=locked \
     if [ -f /etc/apt/sources.list.d/debian.sources ]; then sed -i 's|http://deb.debian.org|https://deb.debian.org|g' /etc/apt/sources.list.d/debian.sources; fi \
  && for package_source in /etc/apt/sources.list /etc/apt/sources.list.d/ubuntu.sources; do \

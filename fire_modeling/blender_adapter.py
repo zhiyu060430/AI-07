@@ -1,11 +1,59 @@
 """Run Blender in its own Python environment, exchanging only JSON/files."""
 
+import os
 from pathlib import Path
 import shutil
 import subprocess
 
 from .config import SceneConfig
 from .io import read_json, write_json
+
+
+def resolve_blender_threads() -> int:
+    for key in ("BLENDER_THREADS", "OMP_NUM_THREADS"):
+        raw = os.environ.get(key, "").strip()
+        if raw.isdigit() and int(raw) > 0:
+            return min(128, int(raw))
+    return min(16, max(2, (os.cpu_count() or 4) // 2))
+
+
+def configure_cycles(bpy, scene) -> dict:
+    """Configure Cycles for CUDA/OPTIX GPU when available, else multi-core CPU."""
+    threads = resolve_blender_threads()
+    scene.render.threads_mode = "FIXED"
+    scene.render.threads = threads
+    scene.cycles.device = "CPU"
+    scene.cycles.use_adaptive_sampling = True
+    scene.cycles.adaptive_threshold = 0.03
+    if hasattr(scene.cycles, "volume_step_rate"):
+        scene.cycles.volume_step_rate = 1.5
+    if hasattr(scene.cycles, "volume_max_steps"):
+        scene.cycles.volume_max_steps = 256
+
+    allow_gpu = os.environ.get("AI07_BLENDER_GPU", "auto").strip().lower()
+    if allow_gpu not in {"0", "false", "no", "off", "cpu"}:
+        try:
+            prefs = bpy.context.preferences.addons["cycles"].preferences
+            for backend in ("CUDA", "OPTIX"):
+                try:
+                    prefs.compute_device_type = backend
+                    prefs.get_devices()
+                except Exception:
+                    continue
+                gpu_devices = [d for d in prefs.devices if d.type == backend]
+                if gpu_devices:
+                    for d in prefs.devices:
+                        d.use = d.type == backend
+                    scene.cycles.device = "GPU"
+                    return {
+                        "device": "GPU",
+                        "backend": backend,
+                        "gpu_count": len(gpu_devices),
+                        "threads": threads,
+                    }
+        except Exception:
+            pass
+    return {"device": "CPU", "backend": "CPU", "gpu_count": 0, "threads": threads}
 
 
 def _select_scene_script(volume: Path | None, profile: dict | None) -> Path:
@@ -56,12 +104,17 @@ def render_with_extras(
         },
     )
     script = _select_scene_script(volume, profile)
+    threads = resolve_blender_threads()
+    env = dict(os.environ)
+    env.setdefault("OMP_NUM_THREADS", str(threads))
     with (directory / "blender.log").open("w", encoding="utf-8") as log:
         proc = subprocess.run(
             [
                 resolved,
                 "--background",
                 "--factory-startup",
+                "--threads",
+                str(threads),
                 "--python",
                 str(script),
                 "--",
@@ -69,6 +122,7 @@ def render_with_extras(
             ],
             stdout=log,
             stderr=subprocess.STDOUT,
+            env=env,
             timeout=1800,
             check=False,
         )

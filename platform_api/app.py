@@ -5,9 +5,11 @@ import hashlib
 import hmac
 import math
 import os
+from pathlib import Path
 import re
 import secrets
 import shutil
+import subprocess
 import threading
 import time
 from urllib.parse import urlsplit
@@ -858,35 +860,116 @@ def create_simulation_video(
     )
 
 
+def _resolve_video_frame_path(job_dir: Path, entry: dict, kind: str = "image") -> Path:
+    video_dir = (job_dir / "video").resolve()
+    raw = Path(entry["file"])
+    if raw.is_absolute():
+        image_path = raw.resolve()
+        if not image_path.is_relative_to(job_dir.resolve()):
+            raise HTTPException(400, "帧路径越界")
+    else:
+        image_path = resolve_artifact(video_dir, entry["file"])
+    if kind == "image":
+        if not image_path.is_file():
+            raise HTTPException(404, "帧图像不存在")
+        return image_path
+    if kind == "mask":
+        candidates = [
+            image_path.parent / "mask.png",
+            image_path.parent.parent / "masks" / image_path.name,
+        ]
+        for candidate in candidates:
+            resolved = candidate.resolve()
+            if resolved.is_relative_to(job_dir.resolve()) and resolved.is_file():
+                return resolved
+        raise HTTPException(404, "帧掩码不存在")
+    raise HTTPException(400, "不支持的帧类型")
+
+
 @app.get("/api/simulation-videos/{id}")
 def simulation_video_report(id: str, user=Depends(current_user), db=Depends(db_session)):
     job = scoped(db, Job, id, user)
     if job.kind not in {"video", "editor"} or job.status != "succeeded":
-        raise HTTPException(409, "仿真视频尚未完成")
-    report = read_json(ROOT / f"artifacts/platform/jobs/{id}/video/video.json")
+        raise HTTPException(409, "仿真结果尚未完成")
+    job_dir = ROOT / f"artifacts/platform/jobs/{id}"
+    report = read_json(job_dir / "video/video.json")
     from fire_modeling.video import playback_metadata
 
+    enriched = []
+    for i, v in enumerate(report["videos"]):
+        meta = playback_metadata(v)
+        timeline = [
+            {
+                **row,
+                "image_url": f"/api/simulation-videos/{id}/frames/{i}/{f_idx}",
+                "mask_url": f"/api/simulation-videos/{id}/frames/{i}/{f_idx}?kind=mask",
+            }
+            for f_idx, row in enumerate(meta["timeline"])
+        ]
+        enriched.append(
+            {
+                **meta,
+                "timeline": timeline,
+                "mp4_ready": bool(v.get("file")),
+                "url": f"/api/simulation-videos/{id}/files/{i}",
+            }
+        )
     return {
         **report,
         "id": id,
         "scene_id": job.payload["scene_id"],
-        "videos": [
-            {**playback_metadata(v), "url": f"/api/simulation-videos/{id}/files/{i}"}
-            for i, v in enumerate(report["videos"])
-        ],
+        "videos": enriched,
     }
+
+
+@app.get("/api/simulation-videos/{id}/frames/{video_index}/{frame_index}")
+def simulation_video_frame(
+    id: str,
+    video_index: int,
+    frame_index: int,
+    kind: str = "image",
+    user=Depends(current_user),
+    db=Depends(db_session),
+):
+    job = scoped(db, Job, id, user)
+    if job.kind not in {"video", "editor"} or job.status != "succeeded":
+        raise HTTPException(409, "仿真结果尚未完成")
+    job_dir = ROOT / f"artifacts/platform/jobs/{id}"
+    report = read_json(job_dir / "video/video.json")
+    if not 0 <= video_index < len(report["videos"]):
+        raise HTTPException(404, "视角不存在")
+    timeline = report["videos"][video_index].get("timeline", [])
+    if not 0 <= frame_index < len(timeline):
+        raise HTTPException(404, "帧不存在")
+    path = _resolve_video_frame_path(job_dir, timeline[frame_index], kind)
+    return FileResponse(
+        path,
+        media_type="image/png",
+        headers={"Cache-Control": "private, max-age=3600"},
+    )
 
 
 @app.get("/api/simulation-videos/{id}/files/{index}")
 def simulation_video_file(id: str, index: int, user=Depends(current_user), db=Depends(db_session)):
     job = scoped(db, Job, id, user)
     if job.kind not in {"video", "editor"} or job.status != "succeeded":
-        raise HTTPException(409, "仿真视频尚未完成")
+        raise HTTPException(409, "仿真结果尚未完成")
     root = ROOT / f"artifacts/platform/jobs/{id}/video"
-    report = read_json(root / "video.json")
+    report_path = root / "video.json"
+    report = read_json(report_path)
     if not 0 <= index < len(report["videos"]):
         raise HTTPException(404, "视频不存在")
     item = report["videos"][index]
+    if not item.get("file"):
+        from fire_modeling.video import encode_video_file
+
+        blender = os.environ.get("BLENDER_BIN", "blender")
+        try:
+            encoded = encode_video_file(root, index, blender=blender)
+        except (FileNotFoundError, subprocess.CalledProcessError, ValueError) as exc:
+            raise HTTPException(503, f"按需生成 MP4 失败（请确认服务已配置 Blender）：{exc}") from exc
+        item.update(encoded)
+        write_json(report_path, report)
     path = resolve_artifact(root, item["file"])
     if sha256(path) != item["sha256"]:
         raise HTTPException(409, "视频校验失败")
