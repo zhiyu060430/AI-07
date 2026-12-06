@@ -50,6 +50,16 @@ powershell -ExecutionPolicy Bypass -File .\start.ps1 -Action Stop
 
 只分享源码，对方得到的是自己的全新平台，不会带上你的账户、上传文件和已有数据。如需使用已有数据，需要另外提供备份包并恢复；恢复后使用备份中的原账户登录。备份、恢复、Google Drive 的使用边界及迁移云服务器的步骤见[容器独立部署与云迁移](docs/容器独立部署与云迁移.md)。
 
+在同一台机器上重新拉取源码时，使用已有 Docker 项目名运行 `.\start.ps1 -Rebuild`，即可更新镜像并继续读取原有数据卷。首次在另一台机器恢复时，将本地备份的 `.tar` 和同名 `.tar.sha256` 一起复制到目标机，随后在项目根目录运行以下命令。示例使用独立的项目名和端口，避免替换现有平台的数据。
+
+```powershell
+.\start.ps1 -Action Setup -Project ai07-restored -Port 3301 -ApiPort 8093 -LabelPort 8083
+.\start.ps1 -Action Import -Project ai07-restored -Backup ai07-platform-new-20261206.tar -Path 'D:\backup\ai07-platform-new-20261206.tar'
+.\start.ps1 -Action Restore -Project ai07-restored -Backup ai07-platform-new-20261206.tar
+```
+
+恢复完成后，在 `http://localhost:3301` 用备份对应的账号登录。需要在目标机重新运行 GPU 任务时，准备镜像时增加 `-Gpu`。完整备份含账户和原始数据，请通过本地受控方式移交。
+
 Ubuntu/Debian 在源码根目录执行（已安装 Docker 时可省略 `--install-docker`）：
 
 ```sh
@@ -62,7 +72,7 @@ GPU 模式追加 `--gpu`。当前容器引擎二进制面向 Linux x86_64；ARM 
 
 受控合成已接入3D编辑页：FDS场复用 → 多条件Blender渲染 → SD1.5掩膜inpainting → 候选标注/审核 → 原有版本与导出。见[实现、操作与真实验证](docs/受控合成实现与验证.md)。ControlNet权重尚未安装，真实数据算法验收尚未完成。
 
-完整平台目标设计、10张可编辑图、PERT/人力与资源成本、数据库和API预留契约见[软件设计与低成本实施方案](docs/design/软件设计与低成本实施方案.md)。这些是目标设计，现有代码的实现边界仍按下文说明。
+完整平台目标设计、10张可编辑图、人力与资源成本、数据库和API预留契约见[软件设计与低成本实施方案](docs/design/软件设计与低成本实施方案.md)。正式软件设计规格（架构、模块、数据、接口、状态机与需求追溯）见[软件设计规格说明书](docs/design/软件设计规格说明书.md)。这些是目标设计，现有代码的实现边界仍按下文说明。
 
 本项目实现本地算法建模链：配置、FDS工况、渲染、增强、候选标注、质检、人工审核、版本导出及评价。各工具通过文件契约衔接。现已新增Vue3统一Web工作台、FastAPI应用服务、五角色账户权限、PostgreSQL任务队列、独立算法Worker、Label Studio对接、DVC真实发布及评价/验收页面。云端部署和完整算法验收仍需独立证据。
 
@@ -174,6 +184,8 @@ uv pip install --python .venv/Scripts/python.exe -e '.[diffusion]'
 可通过`label-studio`命令导出预标注任务，使用`configs/label_studio.xml`作为标签配置；图像URL必须指向你有权访问的实际服务。人工完成后，用`import-label-studio`导入标注导出文件。系统不会把`predictions`当作人工审核。
 
 ## 6 算法评价
+
+检测数据集的训练集可使用已审核的真实图像和合成图像。验证集与测试集只使用真实图像，并按来源事件分组，避免同一事件跨集合。平台及命令行发布的纯合成版本是训练补样包。混合版本中的合成样本及其同来源组固定进入训练集。旧版划分若将合成图放入验证或测试集合，应从已审核样本重新发布后再导出。
 
 - `distribution --real 真实图像目录 --synthetic 合成图像目录 --metric fid --dims 64 --output artifacts/fid.json`：真实Inception FID，需要`.[evaluation]`和Inception权重；特征权重首次可能由库下载。两个目录直接放待比较图片，固定数量和抽样方式。
 - `--metric color-js`：可在基础环境运行的RGB直方图JS距离，**不是FID**。不能将其换成“相似度百分比”。

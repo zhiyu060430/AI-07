@@ -1,4 +1,6 @@
 # Optional temporary HTTPS ingress; only the web service is reachable through it.
+# Keep the protocol on auto/QUIC: Quick Tunnels that register over HTTP/2 answer
+# public requests with Cloudflare 1033 here, even though TCP 7844 connects.
 services:
   public-tunnel:
     image: ${AI07_TUNNEL_IMAGE:-cloudflare/cloudflared:latest}

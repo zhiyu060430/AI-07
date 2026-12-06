@@ -336,7 +336,7 @@ CREATE TABLE delivery_evidence (
   FOREIGN KEY(project_id,artifact_id) REFERENCES artifact(project_id,id)
 );
 
-CREATE INDEX job_claim_idx ON job(project_id,status,created_at);
+CREATE INDEX job_claim_idx ON job(created_at) WHERE status = 'queued' AND cancel_requested IS FALSE;
 
 CREATE INDEX sample_filter_idx ON sample(project_id,source_kind,group_id);
 

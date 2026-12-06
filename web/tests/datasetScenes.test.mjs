@@ -1,0 +1,23 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import {datasetScene} from '../src/components/datasetScenes.ts'
+
+test('catalog separates physical scenes and preserves the aerial recipe',()=>{
+ const fire={route:'physics',expected_fire:true,boxes:[[10,10,30,30]]}
+ assert.equal(datasetScene({...fire,scene_type:'indoor'}),'indoor')
+ assert.equal(datasetScene({...fire,scene_type:'outdoor'},'separate_fires'),'multiple')
+ assert.equal(datasetScene({...fire,scene_type:'outdoor'},'aerial_coverage'),'aerial')
+ const aerialView={...fire,scene_type:'outdoor',scene_editor:{viewpoint:'斜俯视'}}
+ assert.equal(datasetScene({...aerialView,fire_source_count:3}),'multiple')
+ assert.equal(datasetScene({...aerialView,fire_source_count:3},'aerial_coverage'),'aerial')
+ assert.equal(datasetScene({...aerialView,scene_type:'indoor'}),'indoor')
+ assert.equal(datasetScene({...fire,scene_type:'outdoor'}),'outdoor')
+ assert.equal(datasetScene({...fire,route:'real'}),null)
+})
+
+test('missing flame boxes are no-fire candidates only when simulation expects no fire',()=>{
+ const sample={route:'physics',scene_type:'indoor',boxes:[]}
+ assert.equal(datasetScene({...sample,expected_fire:false}),'negative')
+ assert.equal(datasetScene({...sample,expected_fire:true}),'indoor')
+ assert.equal(datasetScene({...sample,expected_fire:false,boxes:[[1,1,3,3]]}),null)
+})

@@ -32,6 +32,8 @@ services:
       AI07_REQUIRE_LOGIN: ${AI07_REQUIRE_LOGIN:-0}
       AI07_MANAGED_ACCOUNTS: '1'
       AI07_GPU_ENABLED: ${AI07_GPU:-0}
+      AI07_TUNING_OLLAMA_MODEL: ${AI07_TUNING_OLLAMA_MODEL:-}
+      AI07_TUNING_OLLAMA_HOST: ${AI07_TUNING_OLLAMA_HOST:-host.docker.internal}
     volumes:
       - artifacts:/app/artifacts
       - platform-state:/app/.cache/platform

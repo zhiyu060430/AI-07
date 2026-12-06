@@ -4,6 +4,8 @@ __pycache__/
 .cache/
 .pytest_cache/
 .coverage
+.ruff_cache/
+.scannerwork/
 htmlcov/
 artifacts/
 models/
@@ -21,3 +23,6 @@ web/public/scene-editor/
 .pytest-tmp/
 .zcode/
 web/.impeccable/
+.planning/
+.pytest-run/
+/build-web.log
