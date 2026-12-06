@@ -1,4 +1,4 @@
-import React, { Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import React, { Suspense, createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Canvas, useFrame, useThree } from "@react-three/fiber";
 import { GizmoHelper, GizmoViewport, OrbitControls, TransformControls, useGLTF } from "@react-three/drei";
 import { Box, ChevronDown, ChevronRight, Copy, Cuboid, Eye, EyeOff, Flame, Focus, Globe, Lightbulb, Move3d, Plus, Rotate3d, RotateCcw, Scaling, Square, Trash2, TriangleAlert, Video } from "lucide-react";
@@ -818,6 +818,7 @@ function usePositiveArrows() {
 
 function ControlBridge({ object, proxy, mode, onDragChange, onCommit }) {
   const controls = usePositiveArrows();
+  const guard = useContext(InteractionGuardContext);
   if (mode === "rotate") {
     const straighten = () => {
       object.rotation.x = 0;
@@ -836,6 +837,7 @@ function ControlBridge({ object, proxy, mode, onDragChange, onCommit }) {
         onObjectChange={straighten}
         onMouseUp={() => {
           onDragChange(false);
+          guard?.markGizmoDragEnd();
           straighten();
           onCommit({ yaw: object.rotation.y });
         }}
@@ -864,6 +866,7 @@ function ControlBridge({ object, proxy, mode, onDragChange, onCommit }) {
       onObjectChange={follow}
       onMouseUp={() => {
         onDragChange(false);
+        guard?.markGizmoDragEnd();
         follow();
         onCommit({ x: proxy.position.x, y: proxy.position.y, z: proxy.position.z, yaw: object.rotation.y });
       }}
@@ -872,6 +875,7 @@ function ControlBridge({ object, proxy, mode, onDragChange, onCommit }) {
 }
 
 function Package({ item, asset, selected, mode, issues, onSelect, onCommit }) {
+  const guard = useContext(InteractionGuardContext);
   const group = useRef(null);
   const basis = useRef(null);
   const proxy = useRef(null);
@@ -897,7 +901,7 @@ function Package({ item, asset, selected, mode, issues, onSelect, onCommit }) {
   const flag = issues.includes("shaft") ? "shaft" : issues.includes("outside") ? "outside" : issues.includes("far") ? "far" : "";
   return (
     <>
-      <group ref={group} userData={{ pick: onSelect }} onClick={(event) => selectClick(event, onSelect)}>
+      <group ref={group} userData={{ pick: onSelect }} onClick={(event) => selectClick(event, onSelect, guard)}>
         <PackageBody item={item} asset={asset} selected={selected} />
         {flag && <SceneFlag position={[0, item.size[2] / 2 + 0.2, 0]} label={ISSUE_LABEL[flag]} />}
       </group>
@@ -918,21 +922,32 @@ function Package({ item, asset, selected, mode, issues, onSelect, onCommit }) {
   );
 }
 
-function selectClick(event, select) {
+const InteractionGuardContext = createContext(null);
+
+function isDragRelease(event, guard) {
+  if (event.delta > 2) return true;
+  if (guard?.gizmoSuppressedUntil?.current && performance.now() < guard.gizmoSuppressedUntil.current) return true;
+  const start = guard?.press?.current;
+  if (start && Math.hypot(event.clientX - start.x, event.clientY - start.y) > 4) return true;
+  return false;
+}
+
+function selectClick(event, select, guard) {
   event.stopPropagation();
   // A drag across a wall or the floor is not a selection. r3f still emits
   // click when the pointer went down on that mesh.
-  if (event.delta > 2) return;
+  if (isDragRelease(event, guard)) return;
   select();
 }
 
 function ShellBox({ obstacle, xb, selected, onSelect }) {
+  const guard = useContext(InteractionGuardContext);
   const size = [xb[1] - xb[0], xb[5] - xb[4], xb[3] - xb[2]];
   const center = [(xb[0] + xb[1]) / 2, (xb[2] + xb[3]) / 2, (xb[4] + xb[5]) / 2];
   const color = selected ? "#d65a3d" : obstacle.kind === "ignition" ? "#d65a3d" : obstacle.kind === "fuel" ? "#a7844a" : "#9aa39c";
   const opacity = selected ? 0.38 : obstacle.kind === "inert" ? 0.14 : 0.45;
   return (
-    <mesh position={sceneToThree(center[0], center[1], center[2])} onClick={(event) => selectClick(event, onSelect)}>
+    <mesh position={sceneToThree(center[0], center[1], center[2])} onClick={(event) => selectClick(event, onSelect, guard)}>
       <boxGeometry args={size} />
       <meshStandardMaterial color={color} transparent opacity={opacity} side={THREE.DoubleSide} depthWrite={false} />
     </mesh>
@@ -1085,6 +1100,7 @@ function CameraPyramid({ fov }) {
 }
 
 function AxisGizmo({ active, position, onDrag, onCommit }) {
+  const guard = useContext(InteractionGuardContext);
   const basis = useRef(null);
   const proxy = useRef(null);
   const dragging = useRef(false);
@@ -1118,6 +1134,7 @@ function AxisGizmo({ active, position, onDrag, onCommit }) {
           onObjectChange={() => { const point = read(); if (point) onDrag?.(point); }}
           onMouseUp={() => {
             dragging.current = false;
+            guard?.markGizmoDragEnd();
             const point = read();
             if (point) onCommit(point);
           }}
@@ -1128,6 +1145,7 @@ function AxisGizmo({ active, position, onDrag, onCommit }) {
 }
 
 function BakeCamera({ pose, domain, label, selected, part, tool, onSelect, onLook, onCommit }) {
+  const guard = useContext(InteractionGuardContext);
   const body = useRef(null);
   const marker = useRef(null);
   const dragging = useRef(false);
@@ -1171,7 +1189,7 @@ function BakeCamera({ pose, domain, label, selected, part, tool, onSelect, onLoo
         position={position}
         scale={bodyScale}
         userData={{ pick: () => onSelect("body"), look: onLook }}
-        onClick={(event) => selectClick(event, () => onSelect("body"))}
+        onClick={(event) => selectClick(event, () => onSelect("body"), guard)}
         onDoubleClick={(event) => { event.stopPropagation(); onLook(); }}
       >
         <mesh>
@@ -1189,7 +1207,7 @@ function BakeCamera({ pose, domain, label, selected, part, tool, onSelect, onLoo
           ref={marker}
           position={target}
           userData={{ pick: () => onSelect("target") }}
-          onClick={(event) => selectClick(event, () => onSelect("target"))}
+          onClick={(event) => selectClick(event, () => onSelect("target"), guard)}
         >
           <sphereGeometry args={[Math.max(0.08, bodyScale * 0.22), 16, 12]} />
           <meshStandardMaterial color={part === "target" ? "#d65a3d" : "#f2d48a"} emissive="#f2d48a" emissiveIntensity={0.35} />
@@ -1225,14 +1243,16 @@ function pickData(object) {
   return null;
 }
 
-function relayPick(event, key, fallback) {
-  const data = event.intersections.map((hit) => pickData(hit.object)).find((item) => item?.[key]);
+function relayPick(event, key, fallback, guard) {
   event.stopPropagation();
+  if (key === "pick" && isDragRelease(event, guard)) return;
+  const data = event.intersections.map((hit) => pickData(hit.object)).find((item) => item?.[key]);
   if (data?.[key]) data[key]();
   else if (fallback) fallback();
 }
 
 function GasDomain({ gas, selected, tool, onSelect, onCommit }) {
+  const guard = useContext(InteractionGuardContext);
   const basis = useRef(null);
   const proxy = useRef(null);
   const mesh = useRef(null);
@@ -1285,7 +1305,7 @@ function GasDomain({ gas, selected, tool, onSelect, onCommit }) {
     <>
       <group ref={basis} rotation={[-Math.PI / 2, 0, 0]}>
         <group ref={proxy} />
-        <mesh ref={mesh} onClick={(event) => relayPick(event, "pick", onSelect)} onDoubleClick={(event) => relayPick(event, "look")}>
+        <mesh ref={mesh} onClick={(event) => relayPick(event, "pick", onSelect, guard)} onDoubleClick={(event) => relayPick(event, "look", undefined, guard)}>
           <boxGeometry args={[1, 1, 1]} />
           <meshBasicMaterial color={color} transparent opacity={0.12} depthWrite={false} />
           <lineSegments ref={lines} geometry={edges}>
@@ -1304,6 +1324,7 @@ function GasDomain({ gas, selected, tool, onSelect, onCommit }) {
           onObjectChange={follow}
           onMouseUp={() => {
             dragging.current = false;
+            guard?.markGizmoDragEnd();
             const handle = proxy.current;
             if (!handle) return;
             onCommit({
@@ -1318,6 +1339,7 @@ function GasDomain({ gas, selected, tool, onSelect, onCommit }) {
 }
 
 function StructureHandle({ center, size, role, label, tool, onCommit }) {
+  const guard = useContext(InteractionGuardContext);
   const basis = useRef(null);
   const proxy = useRef(null);
   const mesh = useRef(null);
@@ -1357,7 +1379,7 @@ function StructureHandle({ center, size, role, label, tool, onCommit }) {
     <>
       <group ref={basis} rotation={[-Math.PI / 2, 0, 0]}>
         <group ref={proxy} />
-        <mesh ref={mesh} onClick={(event) => selectClick(event, () => {})}>
+        <mesh ref={mesh} onClick={(event) => selectClick(event, () => {}, guard)}>
           <boxGeometry args={[1, 1, 1]} />
           <meshStandardMaterial color={color} transparent opacity={0.38} side={THREE.DoubleSide} depthWrite={false} />
           <lineSegments geometry={edges}>
@@ -1376,6 +1398,7 @@ function StructureHandle({ center, size, role, label, tool, onCommit }) {
           onObjectChange={follow}
           onMouseUp={() => {
             dragging.current = false;
+            guard?.markGizmoDragEnd();
             const handle = proxy.current;
             if (!handle) return;
             onCommit({
@@ -1390,6 +1413,7 @@ function StructureHandle({ center, size, role, label, tool, onCommit }) {
 }
 
 function OriginMarker({ origin, selected, tool, onSelect, onCommit }) {
+  const guard = useContext(InteractionGuardContext);
   const mesh = useRef(null);
   const dragging = useRef(false);
   const position = sceneToThree(origin[0], origin[1], origin[2]);
@@ -1399,7 +1423,7 @@ function OriginMarker({ origin, selected, tool, onSelect, onCommit }) {
   }, [position]);
   return (
     <group>
-      <mesh ref={mesh} position={position} userData={{ pick: onSelect }} onClick={(event) => selectClick(event, onSelect)}>
+      <mesh ref={mesh} position={position} userData={{ pick: onSelect }} onClick={(event) => selectClick(event, onSelect, guard)}>
         <octahedronGeometry args={[0.16, 0]} />
         <meshStandardMaterial color={selected ? "#ffb199" : "#d65a3d"} emissive="#d65a3d" emissiveIntensity={0.7} />
       </mesh>
@@ -1566,6 +1590,7 @@ export function viewportIntensity(light) {
 }
 
 function SceneLight({ light, lit, shown = true, selected, tool, onSelect, onCommit }) {
+  const guard = useContext(InteractionGuardContext);
   const marker = useRef(null);
   const dragging = useRef(false);
   const controls = usePositiveArrows();
@@ -1611,7 +1636,7 @@ function SceneLight({ light, lit, shown = true, selected, tool, onSelect, onComm
           />
         )}
         {shown && (
-          <mesh rotation={light.type === "SPOT" ? [-Math.PI / 2, 0, 0] : [0, 0, 0]} onClick={(event) => selectClick(event, onSelect)}>
+          <mesh rotation={light.type === "SPOT" ? [-Math.PI / 2, 0, 0] : [0, 0, 0]} userData={{ pick: onSelect }} onClick={(event) => selectClick(event, onSelect, guard)}>
             {light.type === "AREA" ? <planeGeometry args={[0.28, 0.18]} /> : light.type === "SPOT" ? <coneGeometry args={[0.07, 0.18, 12]} /> : <sphereGeometry args={[0.08, 16, 12]} />}
             <meshStandardMaterial color={selected ? "#d65a3d" : color} emissive={color} emissiveIntensity={light.enabled ? 0.55 : 0.05} />
           </mesh>
@@ -1646,6 +1671,7 @@ function SceneLight({ light, lit, shown = true, selected, tool, onSelect, onComm
           onMouseDown={() => { dragging.current = true; }}
           onMouseUp={() => {
             dragging.current = false;
+            guard?.markGizmoDragEnd();
             const object = marker.current;
             if (!object) return;
             onCommit({ rotation: threeQuaternionToSceneEuler(object.quaternion) });
@@ -1750,6 +1776,14 @@ function SceneViewport({ scenario, shell, items, assets, selected, tool, aim, gh
   }, [shell?.obstacles, shell?.origin?.[0], shell?.origin?.[1], shell?.shaft_half_m, length, width, height]);
   const editing = (shell?.obstacles || []).find((item) => item.name === editingId) || null;
   const press = useRef(null);
+  const gizmoSuppressedUntil = useRef(0);
+  const markGizmoDragEnd = useCallback(() => {
+    gizmoSuppressedUntil.current = performance.now() + 100;
+  }, []);
+  const interactionGuard = useMemo(
+    () => ({ press, gizmoSuppressedUntil, markGizmoDragEnd }),
+    [markGizmoDragEnd],
+  );
   useEffect(() => {
     const down = (event) => { press.current = { x: event.clientX, y: event.clientY }; };
     window.addEventListener("pointerdown", down, true);
@@ -1760,6 +1794,7 @@ function SceneViewport({ scenario, shell, items, assets, selected, tool, aim, gh
   }
   return (
     <div className="preview-stage scene-viewport">
+      <InteractionGuardContext.Provider value={interactionGuard}>
       <Canvas
         camera={{ position: shot.position, fov: 42, near: 0.05, far: 800 }}
         frameloop="demand"
@@ -1768,6 +1803,7 @@ function SceneViewport({ scenario, shell, items, assets, selected, tool, aim, gh
         onPointerMissed={(event) => {
           // A gizmo drag is not an r3f hit, so the click that ends it looks like
           // empty space. Keep the selection when the pointer actually moved.
+          if (performance.now() < gizmoSuppressedUntil.current) return;
           const start = press.current;
           if (start && Math.hypot(event.clientX - start.x, event.clientY - start.y) > 4) return;
           onSelect(null);
@@ -1780,7 +1816,7 @@ function SceneViewport({ scenario, shell, items, assets, selected, tool, aim, gh
           <mesh
             rotation={[-Math.PI / 2, 0, 0]}
             position={sceneToThree(length / 2, width / 2, 0.01)}
-            onClick={(event) => selectClick(event, () => onSelect({ kind: "shell", id: "floor" }))}
+            onClick={(event) => selectClick(event, () => onSelect({ kind: "shell", id: "floor" }), interactionGuard)}
           >
             <planeGeometry args={[length, width]} />
             <meshStandardMaterial color={selected?.kind === "shell" && selected.id === "floor" ? "#d7c4a4" : (FLOOR[scenario] || "#6e7472")} />
@@ -1879,6 +1915,7 @@ function SceneViewport({ scenario, shell, items, assets, selected, tool, aim, gh
           />
         ))}
       </Canvas>
+      </InteractionGuardContext.Provider>
     </div>
   );
 }

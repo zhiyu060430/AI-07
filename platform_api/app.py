@@ -646,10 +646,14 @@ def delete_run(id: str, user=Depends(current_user), db=Depends(db_session)):
             raise HTTPException(409, "当前有正在发布的数据版本，请稍后再试")
         source_ids = (version.result or {}).get("source_run_ids") or []
         if version.run_id == id or id in source_ids:
-            raise HTTPException(409, f"该批次已被数据版本「{version.name}」引用，请先删除对应版本后再删批次")
+            raise HTTPException(
+                409, f"该批次已被数据版本「{version.name}」引用，请先删除对应版本后再删批次"
+            )
     for ref in db.scalars(select(RealReference).where(RealReference.project_id == project)):
         if ref.run_id == id:
-            raise HTTPException(409, f"该批次已被已冻结真实参照「{ref.name}」引用，请先解除参照后再删")
+            raise HTTPException(
+                409, f"该批次已被已冻结真实参照「{ref.name}」引用，请先解除参照后再删"
+            )
     link = db.get(Link, run.id)
     if link:
         db.delete(link)

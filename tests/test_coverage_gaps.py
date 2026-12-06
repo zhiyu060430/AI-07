@@ -236,6 +236,92 @@ def test_fds_mantaflow_scene_helpers(tmp_path, monkeypatch):
     assert size2[0] >= 1.2
 
 
+def test_match_emitter_to_fuels_and_surface_emitter(monkeypatch):
+    emitter = {"bounds_m": [1.0, 2.0, 1.0, 2.0, 0.0, 1.2], "location": [1.5, 1.5, 0.2]}
+    assert fds_mantaflow_scene._match_emitter_to_fuels(emitter, []) == []
+    assert (
+        fds_mantaflow_scene._match_emitter_to_fuels({}, [{"lo": (0, 0, 0), "hi": (1, 1, 1)}]) == []
+    )
+
+    fuels = [
+        {"name": "far", "lo": (5.0, 5.0, 0.0), "hi": (6.0, 6.0, 1.0)},
+        {"name": "partial", "lo": (0.2, 1.2, 0.0), "hi": (1.5, 1.8, 0.6)},
+        {"name": "core", "lo": (1.1, 1.1, 0.0), "hi": (1.9, 1.9, 0.5)},
+    ]
+    matched = fds_mantaflow_scene._match_emitter_to_fuels(emitter, fuels)
+    assert [f["name"] for f in matched] == ["core", "partial"]
+
+    removed = []
+    created_objs = []
+
+    class _FakeMesh:
+        def __init__(self, name="m"):
+            self.name = name
+
+        def copy(self):
+            return _FakeMesh(f"{self.name}_copy")
+
+        def transform(self, _mat):
+            return None
+
+    class _FakeBM:
+        def __init__(self):
+            self.verts = []
+
+        def from_mesh(self, _mesh):
+            self.verts.append(1)
+
+        def to_mesh(self, _mesh):
+            return None
+
+        def free(self):
+            return None
+
+    fake_bmesh = SimpleNamespace(new=lambda: _FakeBM())
+    orig_import = builtins.__import__
+
+    def _import_bmesh(name, *args, **kwargs):
+        if name == "bmesh":
+            return fake_bmesh
+        return orig_import(name, *args, **kwargs)
+
+    monkeypatch.setattr(builtins, "__import__", _import_bmesh)
+    fake_bpy = SimpleNamespace(
+        context=SimpleNamespace(view_layer=SimpleNamespace(update=lambda: None)),
+        data=SimpleNamespace(
+            meshes=SimpleNamespace(
+                new=lambda name: _FakeMesh(name),
+                remove=lambda mesh: removed.append(mesh.name),
+            ),
+            objects=SimpleNamespace(new=lambda name, mesh: SimpleNamespace(name=name, data=mesh)),
+        ),
+    )
+    fake_scene = SimpleNamespace(
+        collection=SimpleNamespace(
+            objects=SimpleNamespace(link=lambda obj: created_objs.append(obj))
+        )
+    )
+
+    assert (
+        fds_mantaflow_scene._create_surface_emitter_object(
+            fake_bpy,
+            fake_scene,
+            "empty_flow",
+            [{"meshes": [SimpleNamespace(type="LIGHT", data=None)]}],
+        )
+        is None
+    )
+    flow_obj = fds_mantaflow_scene._create_surface_emitter_object(
+        fake_bpy,
+        fake_scene,
+        "fuel_flow",
+        [{"meshes": [SimpleNamespace(type="MESH", data=_FakeMesh("src"), matrix_world="I")]}],
+    )
+    assert flow_obj is not None and flow_obj.hide_render is True
+    assert removed == ["src_copy"]
+    assert len(created_objs) == 1
+
+
 def test_controlled_augmentation_helpers(tmp_path):
     assert controlled_augmentation.depth_model_variant(tmp_path) is None
     (tmp_path / "config.json").write_text("{}", encoding="utf-8")
