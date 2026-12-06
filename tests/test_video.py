@@ -118,3 +118,61 @@ def test_video_supports_frame_sequence_without_mp4_and_on_demand_encode(tmp_path
     encoded = video.encode_video_file(tmp_path / "video", 0)
     assert len(called) == 1
     assert encoded["file"] == "camera-0.mp4" and encoded["mp4_ready"] is True
+
+
+def test_original_editor_streams_live_frames_and_resolves_relative_paths(tmp_path, monkeypatch):
+    from fire_modeling import original_editor
+    from platform_api.app import _resolve_video_frame_path
+
+    raw = tmp_path / "original-0"
+    video_dir = tmp_path / "video"
+    (raw / "frames/rgb").mkdir(parents=True)
+    (raw / "frames/mask").mkdir(parents=True)
+    video_dir.mkdir(parents=True)
+
+    snapshots = []
+
+    class FakeProc:
+        def __init__(self):
+            self.step = 0
+
+        def poll(self):
+            if self.step == 0:
+                (raw / "frames/rgb/v0_l0_f000.png").write_bytes(b"png0")
+                (raw / "frames/mask/v0_l0_f000_flame_0001.png").write_bytes(b"mask0")
+                self.step = 1
+                return None
+            if self.step == 1:
+                snapshots.append(read_json(video_dir / "live-video.json"))
+                (raw / "frames/rgb/v0_l0_f001.png").write_bytes(b"png1")
+                (raw / "frames/mask/v0_l0_f001_flame_0002.png").write_bytes(b"mask1")
+                self.step = 2
+                return 0
+            return 0
+
+    monkeypatch.setattr(original_editor.subprocess, "Popen", lambda cmd: FakeProc())
+    monkeypatch.setattr(original_editor.time, "sleep", lambda _: None)
+
+    original_editor._run_blender_streaming(
+        ["blender"],
+        raw,
+        video_dir,
+        repeat=0,
+        weathers=["晴"],
+        views=["侧视"],
+        frames=2,
+        total_frames=2,
+        finished_videos=[],
+    )
+    assert len(snapshots) == 1
+    assert snapshots[0]["completed"] == 1
+    assert snapshots[0]["total"] == 2
+    assert snapshots[0]["videos"][0]["timeline"] == [
+        {"time_s": 0.0, "file": "../original-0/frames/rgb/v0_l0_f000.png"}
+    ]
+    final_live = read_json(video_dir / "live-video.json")
+    assert final_live["completed"] == 2
+    assert len(final_live["videos"][0]["timeline"]) == 2
+    entry = final_live["videos"][0]["timeline"][0]
+    assert _resolve_video_frame_path(tmp_path, entry, "image") == (raw / "frames/rgb/v0_l0_f000.png").resolve()
+    assert _resolve_video_frame_path(tmp_path, entry, "mask") == (raw / "frames/mask/v0_l0_f000_flame_0001.png").resolve()

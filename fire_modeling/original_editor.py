@@ -11,6 +11,96 @@ from .io import write_json, sha256, new_directory
 from .quality import inspect_run
 
 
+def _scan_live_videos(raw: Path, repeat: int, weathers, views, frames: int, finished_videos: list):
+    live_videos = list(finished_videos)
+    completed = sum(len(v["timeline"]) for v in finished_videos)
+    for wi, weather in enumerate(weathers):
+        for vi, view in enumerate(views):
+            timeline = []
+            for f in range(frames):
+                stem = f"v{vi}_l{wi}_f{f:03d}"
+                image_file = raw / "frames/rgb" / f"{stem}.png"
+                mask_files = list((raw / "frames/mask").glob(stem + "_flame_*.png"))
+                if (
+                    not image_file.is_file()
+                    or image_file.stat().st_size == 0
+                    or not mask_files
+                    or mask_files[0].stat().st_size == 0
+                ):
+                    break
+                timeline.append(
+                    {
+                        "time_s": f / 12,
+                        "file": f"../original-{repeat}/frames/rgb/{stem}.png",
+                    }
+                )
+            if timeline:
+                completed += len(timeline)
+                live_videos.append(
+                    {
+                        "file": None,
+                        "sha256": None,
+                        "mp4_ready": False,
+                        "viewpoint": view,
+                        "weather": weather,
+                        "source_frames": frames,
+                        "start_s": 0,
+                        "end_s": (len(timeline) - 1) / 12,
+                        "timeline": timeline,
+                    }
+                )
+    return completed, live_videos
+
+
+def _run_blender_streaming(
+    cmd: list[str],
+    raw: Path,
+    video: Path,
+    repeat: int,
+    weathers,
+    views,
+    frames: int,
+    total_frames: int,
+    finished_videos: list,
+    timeout: float = 1200,
+) -> None:
+    proc = subprocess.Popen(cmd)
+    deadline = time.monotonic() + timeout
+    last_completed = -1
+    try:
+        while True:
+            ret = proc.poll()
+            completed, live_videos = _scan_live_videos(
+                raw, repeat, weathers, views, frames, finished_videos
+            )
+            if completed != last_completed and live_videos:
+                last_completed = completed
+                write_json(
+                    video / "live-video.json",
+                    {
+                        "schema": "ai07.simulation-video.v1",
+                        "status": "rendering",
+                        "completed": completed,
+                        "total": total_frames,
+                        "videos": live_videos,
+                    },
+                )
+            if ret is not None:
+                if ret != 0:
+                    raise subprocess.CalledProcessError(ret, cmd)
+                break
+            if time.monotonic() > deadline:
+                proc.kill()
+                proc.wait()
+                raise subprocess.TimeoutExpired(cmd, timeout)
+            time.sleep(0.5)
+    except BaseException:
+        if proc.poll() is None:
+            proc.kill()
+            proc.wait()
+        raise
+
+
 def run_original(config, root, generation, blender="blender", encode_mp4: bool = False):
     p = upstream()
     module = importlib.import_module("firephantom.physics.blender_scene")
@@ -83,9 +173,16 @@ def run_original(config, root, generation, blender="blender", encode_mp4: bool =
                     "started": time.time(),
                 },
             )
-            subprocess.run(
+            _run_blender_streaming(
                 [blender, "--background", "--factory-startup", "--python", str(raw / "scene.py")],
-                check=True,
+                raw,
+                video,
+                repeat,
+                weathers,
+                views,
+                frames,
+                len(views) * len(weathers) * frames * generation["count"],
+                videos,
                 timeout=1200,
             )
             for wi, weather in enumerate(weathers):
@@ -180,7 +277,7 @@ def run_original(config, root, generation, blender="blender", encode_mp4: bool =
                                     timeline.append(
                                         {
                                             "time_s": f / 12,
-                                            "file": str(target.resolve()),
+                                            "file": f"../render/images/{sid}.png",
                                             "sha256": sha256(target),
                                         }
                                     )
@@ -190,7 +287,7 @@ def run_original(config, root, generation, blender="blender", encode_mp4: bool =
                                             "schema": "ai07.simulation-video.v1",
                                             "status": "rendering",
                                             "completed": sum(len(v["timeline"]) for v in videos) + len(timeline),
-                                            "total": len(weathers) * len(views) * repeats * frames,
+                                            "total": len(weathers) * len(views) * generation["count"] * frames,
                                             "videos": [
                                                 *videos,
                                                 {
@@ -212,7 +309,7 @@ def run_original(config, root, generation, blender="blender", encode_mp4: bool =
                         "width": image.width,
                         "height": image.height,
                         "fps": 12,
-                        "root": "/",
+                        "root": str(video.resolve()),
                         "output": str(output.resolve()),
                         "frames": timeline,
                     }

@@ -861,14 +861,12 @@ def create_simulation_video(
 
 
 def _resolve_video_frame_path(job_dir: Path, entry: dict, kind: str = "image") -> Path:
-    video_dir = (job_dir / "video").resolve()
+    job_root = job_dir.resolve()
+    video_dir = (job_root / "video").resolve()
     raw = Path(entry["file"])
-    if raw.is_absolute():
-        image_path = raw.resolve()
-        if not image_path.is_relative_to(job_dir.resolve()):
-            raise HTTPException(400, "帧路径越界")
-    else:
-        image_path = resolve_artifact(video_dir, entry["file"])
+    image_path = raw.resolve() if raw.is_absolute() else (video_dir / raw).resolve()
+    if not image_path.is_relative_to(job_root):
+        raise HTTPException(400, "帧路径越界")
     if kind == "image":
         if not image_path.is_file():
             raise HTTPException(404, "帧图像不存在")
@@ -877,10 +875,11 @@ def _resolve_video_frame_path(job_dir: Path, entry: dict, kind: str = "image") -
         candidates = [
             image_path.parent / "mask.png",
             image_path.parent.parent / "masks" / image_path.name,
+            *sorted((image_path.parent.parent / "mask").glob(f"{image_path.stem}_flame_*.png")),
         ]
         for candidate in candidates:
             resolved = candidate.resolve()
-            if resolved.is_relative_to(job_dir.resolve()) and resolved.is_file():
+            if resolved.is_relative_to(job_root) and resolved.is_file():
                 return resolved
         raise HTTPException(404, "帧掩码不存在")
     raise HTTPException(400, "不支持的帧类型")

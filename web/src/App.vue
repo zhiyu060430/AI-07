@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import {computed,nextTick,onMounted,onUnmounted,ref,watch} from 'vue'
-import {Flame,FolderKanban,LayoutDashboard,Images,GitBranch,ChartNoAxesCombined,ShieldCheck,ArrowUpRight,ArrowRight,Plus,Play,Search,RefreshCw,ChevronRight,LogOut,Menu,X,Layers,Box,Activity,Download,CheckCircle2,AlertCircle,Upload,Users,UserPlus,Settings2,ScanLine,Zap,Eye} from 'lucide-vue-next'
+import {Flame,FolderKanban,LayoutDashboard,Images,GitBranch,ChartNoAxesCombined,ShieldCheck,ArrowUpRight,ArrowRight,Plus,Play,Search,RefreshCw,ChevronRight,LogIn,LogOut,Menu,X,Layers,Box,Activity,Download,CheckCircle2,AlertCircle,Upload,Users,UserPlus,Settings2,ScanLine,Zap,Eye} from 'lucide-vue-next'
 import {api,time,statusNames as sn} from './api'
 import BoxEditor from './components/BoxEditor.vue'
 import BatchWorkflow from './components/BatchWorkflow.vue'
@@ -32,7 +32,8 @@ const overview=ref<any>(null),samples=ref<any[]>([]),jobs=ref<any[]>([]),version
 const loading=ref(true),busy=ref(false),error=ref(''),toast=ref(''),sidebarOpen=ref(false),search=ref(''),source=ref('all'),reviewFilter=ref('all'),qualityFilter=ref('all'),samplePage=ref(1),runFilter=ref(new URLSearchParams(location.search).get('run')||'all'),selected=ref<any>(null),selectedJob=ref<any>(null)
 function syncFromHash(){const id=hashPage();if(id===page.value)return;page.value=id;selected.value=null;selectedJob.value=null;sidebarOpen.value=false;error.value=''}
 const loginForm=ref({username:'',password:''}),authError=ref(''),newUser=ref({username:'',password:'',role:'researcher'}),members=ref<any[]>([]),membersLoading=ref(false),membersError=ref('')
-const authTab=ref<'login'|'register'>('login'),registerForm=ref({username:'',password:'',role:'researcher'})
+const authTab=ref<'login'|'register'>('login'),registerForm=ref({username:'',password:'',role:'researcher'}),showAuthDialog=ref(false)
+function openAuthModal(tab?:'login'|'register'){authError.value='';authTab.value=auth.value.setup_required?'register':(tab||'login');showAuthDialog.value=true}
 const roleNames:Record<string,string>={admin:'管理员',researcher:'研究员',reviewer:'审核员'}
 const selfRegisterRoles:Record<string,string>={researcher:'研究员（场景 / 仿真 / 审核）',reviewer:'审核员（标注与审核）'}
 const canManageUsers=computed(()=>auth.value.user?.role==='admin')
@@ -119,7 +120,7 @@ async function refresh(quiet=false){
 }
 
 async function act(action:()=>Promise<any>,success='操作已完成'){
- if(!auth.value.user){auth.value={...auth.value,user:null};return}
+ if(!auth.value.user){auth.value={...auth.value,user:null};if(!needsLogin.value){openAuthModal();authError.value='请先登录工作台后再执行操作'}return}
  busy.value=true;error.value=''
  try{const result=await action();notify(success);await refresh(true);return result}catch(e){error.value=(e as Error).message}finally{busy.value=false}
 }
@@ -130,6 +131,7 @@ async function authenticate(){
   const user=await api('/login','POST',loginForm.value)
   auth.value={...auth.value,user,setup_required:false}
   loginForm.value={username:'',password:''}
+  showAuthDialog.value=false
   if(safeRedirect())return
   projects.value=await api('/projects');await refresh();notify('已登录工作台')
  }catch(e){authError.value=(e as Error).message}finally{busy.value=false}
@@ -141,6 +143,7 @@ async function register(){
   const user=await api(auth.value.setup_required?'/setup':'/register','POST',registerForm.value)
   auth.value={...auth.value,user,setup_required:false}
   registerForm.value={username:'',password:'',role:'researcher'}
+  showAuthDialog.value=false
   if(safeRedirect())return
   projects.value=await api('/projects');await refresh();notify('账户已创建')
  }catch(e){authError.value=(e as Error).message}finally{busy.value=false}
@@ -362,6 +365,7 @@ onUnmounted(()=>{window.removeEventListener('hashchange',syncFromHash);clearInte
       <span class="user-label">{{auth.user.username}}<small>{{roleNames[auth.user.role]||auth.user.role}}</small></span>
       <button class="icon-button" aria-label="退出登录" title="退出登录" @click="logout"><LogOut :size="15"/></button>
      </div>
+     <button v-else type="button" class="primary small" @click="openAuthModal()"><LogIn :size="15"/>{{auth.setup_required?'初始化管理员':'登录'}}</button>
     </div>
    </header>
 
@@ -516,6 +520,49 @@ onUnmounted(()=>{window.removeEventListener('hashchange',syncFromHash);clearInte
       <button class="primary" :disabled="projectBusy||!newProjectName.trim()">{{projectBusy?'创建中…':'创建并切换'}}</button>
      </div>
     </form>
+   </div>
+  </div>
+  <div v-if="showAuthDialog" class="dialog-backdrop" role="dialog" aria-modal="true" aria-label="登录工作台" @click.self="showAuthDialog=false">
+   <div class="auth-dialog">
+    <button type="button" class="icon-button dialog-close" aria-label="关闭" @click="showAuthDialog=false"><X :size="18"/></button>
+    <div class="auth-visual">
+     <div class="auth-brand-mark"><Flame :size="22" :stroke-width="1.9"/></div>
+     <h2>焰序</h2>
+     <p class="auth-tagline">高拟真火焰仿真与合成数据平台，支持 3D 场景布景、帧序列审核与版本导出。</p>
+     <ul class="auth-points">
+      <li><CheckCircle2 :size="14"/>三维场景搭建与写实火焰渲染</li>
+      <li><CheckCircle2 :size="14"/>帧序列回放与人工标注审核</li>
+      <li><CheckCircle2 :size="14"/>可追溯版本冻结与数据集导出</li>
+     </ul>
+     <div class="auth-status"><span class="status-dot" :class="{online:settings?.worker.online}"></span>{{settings?.worker.online?'渲染引擎在线':'渲染引擎离线'}}</div>
+    </div>
+    <div class="auth-side">
+     <div v-if="!auth.setup_required" class="auth-tabs" role="tablist">
+      <button type="button" role="tab" :aria-selected="authTab==='login'" :class="{active:authTab==='login'}" @click="authTab='login';authError=''">登录</button>
+      <button v-if="auth.registration_open!==false" type="button" role="tab" :aria-selected="authTab==='register'" :class="{active:authTab==='register'}" @click="authTab='register';authError=''">注册</button>
+     </div>
+     <template v-if="authTab==='login'&&!auth.setup_required">
+      <h3>登录工作台</h3>
+      <p class="auth-desc">验证身份后进入完整协作功能。</p>
+      <form class="stacked-form" @submit.prevent="authenticate">
+       <label>用户名<input v-model="loginForm.username" required minlength="3" maxlength="32" autocomplete="username" autofocus placeholder="输入用户名"></label>
+       <label>密码<input v-model="loginForm.password" type="password" required minlength="10" maxlength="256" autocomplete="current-password" placeholder="至少 10 位密码"></label>
+       <div v-if="authError" class="message error">{{authError}}</div>
+       <button class="primary" :disabled="busy">{{busy?'验证中…':'登录'}}</button>
+      </form>
+     </template>
+     <template v-else>
+      <h3>{{auth.setup_required?'初始化管理员':'注册账户'}}</h3>
+      <p class="auth-desc">{{auth.setup_required?'首次使用：设置管理员账号以管理工作台。':'创建个人账号并选择工作角色。'}}</p>
+      <form class="stacked-form" @submit.prevent="register">
+       <label>用户名<input v-model="registerForm.username" required minlength="3" maxlength="32" autocomplete="username" autofocus placeholder="3–32 位字母、数字或下划线"></label>
+       <label>密码<input v-model="registerForm.password" type="password" required minlength="10" maxlength="256" autocomplete="new-password" placeholder="至少 10 位密码"></label>
+       <label v-if="!auth.setup_required">角色<select v-model="registerForm.role"><option v-for="(name,id) in selfRegisterRoles" :key="id" :value="id">{{name}}</option></select></label>
+       <div v-if="authError" class="message error">{{authError}}</div>
+       <button class="primary" :disabled="busy">{{busy?'创建中…':auth.setup_required?'创建管理员并进入':'注册并进入'}}</button>
+      </form>
+     </template>
+    </div>
    </div>
   </div>
   <Transition name="toast"><div v-if="toast" class="toast" role="status"><CheckCircle2 :size="17"/>{{toast}}</div></Transition>
