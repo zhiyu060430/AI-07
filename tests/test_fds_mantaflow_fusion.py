@@ -341,7 +341,7 @@ def test_case_emitters_track_footprint_growth_and_secondary_spread():
     assert secondary["keyframes"][2]["fuel_scale"] > 0.0
 
 
-def test_ignited_combustible_object_uses_combustible_side_surface():
+def test_ignited_combustible_object_burns_top_and_sides():
     from fire_modeling.editor_contract import bind_config, editor_fds_input
 
     base = SceneConfig(scene_id="table_test", scene_type="indoor", duration_s=10.0).to_dict()
@@ -366,8 +366,10 @@ def test_ignited_combustible_object_uses_combustible_side_surface():
     }
     cfg = bind_config(base, raw_scene)
     deck = editor_fds_input(cfg)
-    assert "&SURF ID='FUEL_WOOD'" in deck
-    assert "SURF_IDS='IGNITION_" in deck
-    assert ",'FUEL_WOOD','INERT'" in deck
+    ign_line = next(line for line in deck.splitlines() if "SURF_IDS='IGNITION_" in line)
+    assert "SURF_IDS='IGNITION_" in ign_line
+    # Top and all four sides share the ignition surface so flames wrap from base/legs upward.
+    surf_name = ign_line.split("SURF_IDS='", 1)[1].split("'", 1)[0]
+    assert f"SURF_IDS='{surf_name}','{surf_name}','INERT'" in ign_line
 
 

@@ -887,22 +887,45 @@ def _resolve_video_frame_path(job_dir: Path, entry: dict, kind: str = "image") -
 
 
 @app.get("/api/simulation-videos/{id}")
-def simulation_video_report(id: str, user=Depends(current_user), db=Depends(db_session)):
+def simulation_video_report(
+    id: str, live: bool = False, user=Depends(current_user), db=Depends(db_session)
+):
     job = scoped(db, Job, id, user)
-    if job.kind not in {"video", "editor"} or job.status != "succeeded":
+    if job.kind not in {"video", "editor"}:
         raise HTTPException(409, "仿真结果尚未完成")
     job_dir = ROOT / f"artifacts/platform/jobs/{id}"
-    report = read_json(job_dir / "video/video.json")
+    is_live = False
+    if job.status == "succeeded":
+        report = read_json(job_dir / "video/video.json")
+    elif live and job.status in {"queued", "running"}:
+        is_live = True
+        live_path = job_dir / "video/live-video.json"
+        if not live_path.is_file():
+            return {
+                "id": id,
+                "scene_id": job.payload["scene_id"],
+                "live": True,
+                "completed": 0,
+                "total": 0,
+                "videos": [],
+            }
+        report = read_json(live_path)
+    else:
+        raise HTTPException(409, "仿真结果尚未完成")
     from fire_modeling.video import playback_metadata
 
+    live_suffix = "?live=1" if is_live else ""
+    mask_suffix = "?kind=mask&live=1" if is_live else "?kind=mask"
     enriched = []
-    for i, v in enumerate(report["videos"]):
+    for i, v in enumerate(report.get("videos", [])):
+        if not v.get("timeline"):
+            continue
         meta = playback_metadata(v)
         timeline = [
             {
                 **row,
-                "image_url": f"/api/simulation-videos/{id}/frames/{i}/{f_idx}",
-                "mask_url": f"/api/simulation-videos/{id}/frames/{i}/{f_idx}?kind=mask",
+                "image_url": f"/api/simulation-videos/{id}/frames/{i}/{f_idx}{live_suffix}",
+                "mask_url": f"/api/simulation-videos/{id}/frames/{i}/{f_idx}{mask_suffix}",
             }
             for f_idx, row in enumerate(meta["timeline"])
         ]
@@ -918,6 +941,7 @@ def simulation_video_report(id: str, user=Depends(current_user), db=Depends(db_s
         **report,
         "id": id,
         "scene_id": job.payload["scene_id"],
+        "live": is_live,
         "videos": enriched,
     }
 
@@ -928,15 +952,26 @@ def simulation_video_frame(
     video_index: int,
     frame_index: int,
     kind: str = "image",
+    live: bool = False,
     user=Depends(current_user),
     db=Depends(db_session),
 ):
     job = scoped(db, Job, id, user)
-    if job.kind not in {"video", "editor"} or job.status != "succeeded":
+    if job.kind not in {"video", "editor"}:
         raise HTTPException(409, "仿真结果尚未完成")
     job_dir = ROOT / f"artifacts/platform/jobs/{id}"
-    report = read_json(job_dir / "video/video.json")
-    if not 0 <= video_index < len(report["videos"]):
+    if job.status == "succeeded":
+        report = read_json(job_dir / "video/video.json")
+        cache_control = "private, max-age=3600"
+    elif live and job.status in {"queued", "running"}:
+        live_path = job_dir / "video/live-video.json"
+        if not live_path.is_file():
+            raise HTTPException(404, "帧尚未生成")
+        report = read_json(live_path)
+        cache_control = "private, max-age=60"
+    else:
+        raise HTTPException(409, "仿真结果尚未完成")
+    if not 0 <= video_index < len(report.get("videos", [])):
         raise HTTPException(404, "视角不存在")
     timeline = report["videos"][video_index].get("timeline", [])
     if not 0 <= frame_index < len(timeline):
@@ -945,7 +980,7 @@ def simulation_video_frame(
     return FileResponse(
         path,
         media_type="image/png",
-        headers={"Cache-Control": "private, max-age=3600"},
+        headers={"Cache-Control": cache_control},
     )
 
 

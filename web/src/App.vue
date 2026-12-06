@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import {computed,nextTick,onMounted,onUnmounted,ref,watch} from 'vue'
-import {Flame,LayoutDashboard,Images,GitBranch,ChartNoAxesCombined,ShieldCheck,ArrowUpRight,ArrowRight,Plus,Play,Search,RefreshCw,ChevronRight,LogOut,Menu,X,Layers,Box,Activity,Download,CheckCircle2,AlertCircle,Upload,Users,UserPlus,Settings2,ScanLine,Zap,Eye} from 'lucide-vue-next'
+import {Flame,FolderKanban,LayoutDashboard,Images,GitBranch,ChartNoAxesCombined,ShieldCheck,ArrowUpRight,ArrowRight,Plus,Play,Search,RefreshCw,ChevronRight,LogOut,Menu,X,Layers,Box,Activity,Download,CheckCircle2,AlertCircle,Upload,Users,UserPlus,Settings2,ScanLine,Zap,Eye} from 'lucide-vue-next'
 import {api,time,statusNames as sn} from './api'
 import BoxEditor from './components/BoxEditor.vue'
 import BatchWorkflow from './components/BatchWorkflow.vue'
@@ -43,10 +43,12 @@ const visibleNav=computed(()=>canManageUsers.value?[...nav,{id:'members',name:'�
 const versionForm=ref({run_id:new URLSearchParams(location.search).get('run')||'',name:'v0.1.0',research_snapshot:true}),labelForm=ref({url:'http://127.0.0.1:8080',token:'',auth_type:'Token'})
 const continuousReview=ref(false),labelState=ref<any>(null),labelBusy=ref(false),labelError=ref('')
 const uploadFile=ref<File|null>(null),sourceUrl=ref(''),license=ref(''),showImport=ref(false)
+const showCreateProject=ref(false),newProjectName=ref(''),projectBusy=ref(false),projectError=ref('')
+const currentProjectName=computed(()=>projects.value.find(p=>p.id===project.value)?.name||project.value)
 
 const titles:Record<string,string>={members:'成员管理','scene-editor':'3D 场景编辑',simulation:'仿真与合成',overview:'焰序工作台',generate:'从场景开始，生成可追溯的数据',jobs:'任务中心',samples:'样本与标注',versions:'版本与导出',evaluation:'效果评价',engineering:'系统状态'}
 const kickers:Record<string,string>={members:'TEAM',simulation:'SIMULATION',jobs:'JOBS',samples:'SAMPLES',versions:'RELEASES',evaluation:'EVALUATION',engineering:'SYSTEM','scene-editor':'3D STUDIO'}
-const subtitles:Record<string,string>={members:'管理项目成员与角色权限。','scene-editor':'配置 3D 场景与火源，直接进入写实渲染。',simulation:'在 3D 编辑器完成布景与仿真，在此管理数据批次。',jobs:'查看任务队列、帧序列回放与执行日志。',samples:'检查候选框、人工审核并同步标注平台。',versions:'将已审核样本冻结为可追溯的数据版本并导出。',evaluation:'对比真实参照数据，量化分布与检测增益。',engineering:'查看计算引擎状态、服务健康度与外部工具集成。'}
+const subtitles:Record<string,string>={members:'管理项目成员与角色权限。','scene-editor':'配置 3D 场景与火源，直接进入写实渲染。',simulation:'从预设新建或选择场景，在 3D 编辑器完成仿真，再复用 FDS 物理场批量合成训练数据。',jobs:'查看任务队列、帧序列回放与执行日志。',samples:'检查候选框、人工审核并同步标注平台。',versions:'将已审核样本冻结为可追溯的数据版本并导出。',evaluation:'对比真实参照数据，量化分布与检测增益。',engineering:'查看计算引擎状态、服务健康度与外部工具集成。'}
 
 const sceneFilter=ref('all')
 const versionScope=ref('batch'),versionScene=ref('aerial'),versionPreview=ref<any>(null),versionPreviewError=ref('')
@@ -79,7 +81,7 @@ const referenceBatchLink=computed(()=>{
 const featured=computed(()=>[...samples.value].sort((a,b)=>Number(b.expected_fire)-Number(a.expected_fire)||Number(a.route==='preview')-Number(b.route==='preview')).slice(0,4))
 const curvePath=computed(()=>{const c=overview.value?.curve||[];if(!c.length)return ''; const maxX=Math.max(...c.map((p:any)=>p.time),1),maxY=Math.max(...c.map((p:any)=>p.hrr),1);return c.map((p:any,i:number)=>`${i?'L':'M'}${36+p.time/maxX*514},${150-p.hrr/maxY*116}`).join(' ')})
 const curveAreaPath=computed(()=>curvePath.value?curvePath.value+' L550,150 L36,150 Z':'')
-const editorUrl=computed(()=>`/scene-editor/index.html?project=${encodeURIComponent(project.value)}&scene=room`)
+const editorUrl=computed(()=>`/scene-editor/index.html?project=${encodeURIComponent(project.value)}&scene=${encodeURIComponent(scenes.value[0]?.id||'room')}`)
 
 function eventIcon(action:string){const a=action||'';if(a.includes('注册')||a.includes('成员'))return UserPlus;if(a.includes('结束')||a.includes('完成')||a.includes('成功'))return CheckCircle2;if(a.includes('失败')||a.includes('中断')||a.includes('取消'))return AlertCircle;if(a.includes('审核')||a.includes('质检')||a.includes('标注'))return ScanLine;if(a.includes('发布')||a.includes('版本')||a.includes('快照'))return GitBranch;if(a.includes('任务'))return Play;return Activity}
 function evidenceText(v:unknown):string{if(v===null||v===undefined)return '—';if(typeof v!=='object')return String(v);const o=v as Record<string,unknown>;const parts=Object.entries(o).filter(([,x])=>x===null||typeof x!=='object').map(([k,x])=>`${k} ${x}`);const groups=Object.values(o).filter(x=>x&&typeof x==='object').length;if(groups)parts.push(`另有 ${groups} 组分项记录`);return parts.join(' · ')||`${Object.keys(o).length} 项记录`}
@@ -248,6 +250,26 @@ async function addUser(){
  busy.value=true;membersError.value=''
  try{await api(`/projects/${project.value}/users`,'POST',newUser.value);newUser.value={username:'',password:'',role:'researcher'};notify('成员已创建');await loadMembers()}catch(e){membersError.value=(e as Error).message}finally{busy.value=false}
 }
+async function createProject(){
+ const name=newProjectName.value.trim()
+ if(!name||projectBusy.value||!canManageUsers.value)return
+ projectBusy.value=true;projectError.value=''
+ try{
+  const created=await api('/projects','POST',{name})
+  projects.value=[...projects.value,created]
+  project.value=created.id
+  newProjectName.value='';showCreateProject.value=false
+  selectDatasetScene('all')
+  await refresh()
+  notify(`项目「${created.name}」已创建`)
+ }catch(e){projectError.value=(e as Error).message}
+ finally{projectBusy.value=false}
+}
+function onSceneCreated(created:any){
+ if(created&&!scenes.value.some(s=>s.id===created.id))scenes.value=[...scenes.value,created]
+ notify(`已从预设新建场景「${created?.name||'新场景'}」`)
+ void refresh(true)
+}
 watch([page,project,()=>auth.value.user?.id],()=>{if(page.value==='members')loadMembers()},{immediate:true})
 onMounted(async()=>{
  window.addEventListener('hashchange',syncFromHash)
@@ -325,7 +347,12 @@ onUnmounted(()=>{window.removeEventListener('hashchange',syncFromHash);clearInte
    <header class="topbar">
     <div class="topbar-left">
      <button class="icon-button mobile-menu" aria-label="打开导航" @click="sidebarOpen=true"><Menu :size="20"/></button>
-     <select aria-label="选择项目" v-model="project" @change="selectDatasetScene('all');refresh()"><option v-for="p in projects" :value="p.id" :key="p.id">{{p.name}}</option></select>
+     <div class="project-switcher" title="当前项目空间">
+      <FolderKanban :size="15" class="project-icon" aria-hidden="true"/>
+      <select v-if="projects.length>1" aria-label="切换项目" v-model="project" @change="selectDatasetScene('all');refresh()"><option v-for="p in projects" :value="p.id" :key="p.id">{{p.name}}</option></select>
+      <span v-else class="project-badge">{{currentProjectName}}</span>
+      <button v-if="canManageUsers" type="button" class="icon-button project-add" aria-label="新建项目" title="新建项目" @click="showCreateProject=true;projectError=''"><Plus :size="15"/></button>
+     </div>
     </div>
     <div class="topbar-right">
      <a v-if="canBuild" class="secondary small" :href="editorUrl"><Box :size="15"/>3D 编辑器</a>
@@ -342,7 +369,6 @@ onUnmounted(()=>{window.removeEventListener('hashchange',syncFromHash);clearInte
     <div v-if="page!=='overview'" class="page-heading">
      <div><span class="kicker">{{kickers[page]||'WORKBENCH'}}</span><h1>{{titles[page]||titles.overview}}</h1><p>{{subtitles[page]||''}}</p></div>
      <div class="page-heading-actions">
-      <a v-if="page==='jobs'&&canBuild" class="primary" :href="editorUrl"><Plus :size="16"/>新建 3D 仿真</a>
       <button v-if="page==='samples'&&canBuild" class="secondary" @click="showImport=!showImport"><Upload :size="15"/>导入真实数据</button>
      </div>
     </div>
@@ -390,7 +416,7 @@ onUnmounted(()=>{window.removeEventListener('hashchange',syncFromHash);clearInte
 
     <template v-else-if="page==='scene-editor'"><SceneEditorPage :project="project"/></template>
     <template v-else-if="page==='simulation'||page==='generate'">
-     <FlameWorkbench :key="project" :project="project" :scenes="scenes" :runs="runs" :samples="samples" @samples="openTaskSamples" @sample="openTaskSample">
+     <FlameWorkbench :key="project" :project="project" :scenes="scenes" :runs="runs" :samples="samples" :can-build="canBuild" @samples="openTaskSamples" @sample="openTaskSample" @scene-created="onSceneCreated">
       <template #default="{chooseReference}">
        <RealReferences :project="project" :runs="runs" :samples="samples" :run-id="runFilter" @select="chooseReference"/>
       </template>
@@ -473,6 +499,25 @@ onUnmounted(()=>{window.removeEventListener('hashchange',syncFromHash);clearInte
     </div>
    </div>
   </main>
+  <div v-if="showCreateProject" class="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="create-project-title" @click.self="showCreateProject=false">
+   <div class="modal-card">
+    <div class="modal-head">
+     <div>
+      <h2 id="create-project-title">新建项目空间</h2>
+      <p>不同项目之间的场景、任务、样本与数据版本相互隔离。</p>
+     </div>
+     <button type="button" class="icon-button" aria-label="关闭" @click="showCreateProject=false"><X :size="18"/></button>
+    </div>
+    <form class="stacked-form" @submit.prevent="createProject">
+     <label>项目名称<input v-model="newProjectName" required maxlength="80" autofocus placeholder="例如：林区无人机火情检测"></label>
+     <p v-if="projectError" class="message error" role="alert">{{projectError}}</p>
+     <div class="modal-actions">
+      <button type="button" class="secondary" @click="showCreateProject=false">取消</button>
+      <button class="primary" :disabled="projectBusy||!newProjectName.trim()">{{projectBusy?'创建中…':'创建并切换'}}</button>
+     </div>
+    </form>
+   </div>
+  </div>
   <Transition name="toast"><div v-if="toast" class="toast" role="status"><CheckCircle2 :size="17"/>{{toast}}</div></Transition>
  </div>
 </template>

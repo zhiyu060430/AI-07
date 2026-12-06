@@ -13,6 +13,7 @@ interface VideoItem {
   weather?: string
   url: string
   mp4_ready?: boolean
+  source_frames?: number
   start_s?: number
   end_s?: number
   timeline?: TimelineFrame[]
@@ -22,6 +23,8 @@ const props = defineProps<{
   video: VideoItem
   jobId: string
   viewIndex: number
+  live?: boolean
+  totalFrames?: number
 }>()
 
 const MODES = [
@@ -39,8 +42,10 @@ const loadedCount = ref(0)
 const exporting = ref(false)
 const exportError = ref('')
 let timer: number | null = null
+const preloaded = new Set<string>()
 
 const timeline = computed(() => props.video.timeline || [])
+const expectedTotal = computed(() => props.totalFrames || props.video.source_frames || timeline.value.length)
 const safeIndex = computed(() =>
   timeline.value.length ? Math.min(Math.max(0, index.value), timeline.value.length - 1) : 0,
 )
@@ -53,31 +58,45 @@ function clearTimer() {
   }
 }
 
+function preloadNewFrames(list: TimelineFrame[]) {
+  for (const item of list) {
+    const url = item.image_url
+    if (!url || preloaded.has(url)) continue
+    preloaded.add(url)
+    const img = new Image()
+    const tick = () => {
+      loadedCount.value += 1
+    }
+    img.onload = tick
+    img.onerror = tick
+    img.src = url
+  }
+}
+
 watch(
-  () => [props.video.url, timeline.value.length],
+  () => [props.jobId, props.viewIndex],
   () => {
     clearTimer()
     playing.value = false
-    index.value = 0
+    index.value = props.live && timeline.value.length ? timeline.value.length - 1 : 0
     maskBroken.value = false
     exportError.value = ''
     loadedCount.value = 0
-    const list = timeline.value
-    if (!list.length) return
-    let done = 0
-    list.forEach((item) => {
-      if (!item.image_url) return
-      const img = new Image()
-      const tick = () => {
-        done += 1
-        loadedCount.value = done
-      }
-      img.onload = tick
-      img.onerror = tick
-      img.src = item.image_url
-    })
+    preloaded.clear()
+    preloadNewFrames(timeline.value)
   },
   { immediate: true },
+)
+
+watch(
+  () => timeline.value.length,
+  (nextLen, prevLen = 0) => {
+    if (nextLen <= 0) return
+    if (props.live && nextLen > prevLen && !playing.value && (prevLen === 0 || index.value >= prevLen - 1)) {
+      index.value = nextLen - 1
+    }
+    preloadNewFrames(timeline.value)
+  },
 )
 
 watch(
@@ -171,13 +190,17 @@ async function downloadMp4() {
         alt="火焰掩码叠加"
         @error="maskBroken = true"
       />
-      <span class="seq-hud">第 {{ safeIndex + 1 }}/{{ timeline.length }} 帧 · {{ Number(current?.time_s || 0).toFixed(2) }} s</span>
+      <span class="seq-hud">
+        <span v-if="live" class="seq-live-dot" aria-hidden="true"></span>
+        <template v-if="live">渲染中 · 已出 {{ timeline.length }}<template v-if="expectedTotal > timeline.length">/{{ expectedTotal }}</template> 帧 · 当前第 {{ safeIndex + 1 }} 帧 · {{ Number(current?.time_s || 0).toFixed(2) }} s</template>
+        <template v-else>第 {{ safeIndex + 1 }}/{{ timeline.length }} 帧 · {{ Number(current?.time_s || 0).toFixed(2) }} s</template>
+      </span>
       <span v-if="loadedCount < timeline.length" class="seq-preload">预加载 {{ loadedCount }}/{{ timeline.length }}</span>
     </div>
     <div class="seq-controls">
-      <button type="button" class="secondary small" title="上一帧 (←)" @click="step(-1)">◀</button>
-      <button type="button" class="primary small" @click="playing = !playing">{{ playing ? '暂停' : '播放' }}</button>
-      <button type="button" class="secondary small" title="下一帧 (→)" @click="step(1)">▶</button>
+      <button type="button" class="secondary small" title="上一帧 (←)" :disabled="timeline.length < 2" @click="step(-1)">◀</button>
+      <button type="button" class="primary small" :disabled="timeline.length < 2" @click="playing = !playing">{{ playing ? '暂停' : '播放' }}</button>
+      <button type="button" class="secondary small" title="下一帧 (→)" :disabled="timeline.length < 2" @click="step(1)">▶</button>
       <select v-model="mode" aria-label="播放节奏">
         <option v-for="m in MODES" :key="m.id" :value="m.id">{{ m.label }}</option>
       </select>
@@ -185,8 +208,8 @@ async function downloadMp4() {
         <input v-model="showMask" type="checkbox" />
         <span>叠加掩码</span>
       </label>
-      <button type="button" class="secondary small seq-export" :disabled="exporting" @click="downloadMp4">
-        {{ exporting ? '正在生成 MP4…' : video.mp4_ready ? '下载 MP4' : '按需导出 MP4' }}
+      <button type="button" class="secondary small seq-export" :disabled="exporting || live" @click="downloadMp4">
+        {{ live ? '渲染完成后可导出 MP4' : exporting ? '正在生成 MP4…' : video.mp4_ready ? '下载 MP4' : '按需导出 MP4' }}
       </button>
     </div>
     <input
@@ -208,7 +231,8 @@ async function downloadMp4() {
 .seq-rgb, .seq-mask { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; }
 .seq-mask { opacity: .42; mix-blend-mode: screen; pointer-events: none; }
 .seq-hud, .seq-preload { position: absolute; bottom: 10px; padding: 3px 9px; border-radius: 6px; background: rgba(25, 18, 12, .78); color: #f8f1e7; font-size: 12px; font-variant-numeric: tabular-nums; }
-.seq-hud { left: 10px; }
+.seq-hud { left: 10px; display: inline-flex; align-items: center; gap: 6px; }
+.seq-live-dot { width: 7px; height: 7px; border-radius: 50%; background: #f08a3c; box-shadow: 0 0 8px rgba(240, 138, 60, .85); flex-shrink: 0; }
 .seq-preload { right: 10px; color: #d6c8b6; }
 .seq-controls { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .seq-controls select { width: auto; min-width: 112px; padding: 5px 10px; }

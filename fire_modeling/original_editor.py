@@ -184,6 +184,29 @@ def run_original(config, root, generation, blender="blender", encode_mp4: bool =
                                             "sha256": sha256(target),
                                         }
                                     )
+                                    write_json(
+                                        video / "live-video.json",
+                                        {
+                                            "schema": "ai07.simulation-video.v1",
+                                            "status": "rendering",
+                                            "completed": sum(len(v["timeline"]) for v in videos) + len(timeline),
+                                            "total": len(weathers) * len(views) * repeats * frames,
+                                            "videos": [
+                                                *videos,
+                                                {
+                                                    "file": None,
+                                                    "sha256": None,
+                                                    "mp4_ready": False,
+                                                    "viewpoint": view,
+                                                    "weather": weather,
+                                                    "source_frames": frames,
+                                                    "start_s": 0,
+                                                    "end_s": (len(timeline) - 1) / 12,
+                                                    "timeline": list(timeline),
+                                                },
+                                            ],
+                                        },
+                                    )
                     output = video / f"camera-{index}.mp4"
                     specification = {
                         "width": image.width,

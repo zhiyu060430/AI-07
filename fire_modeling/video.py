@@ -171,6 +171,30 @@ def render_video(config, root, blender="blender", renderer=None, encode_mp4: boo
             print(f"video {view}: {i + 1}/{len(frames)}", flush=True)
             completed += 1
             progress("固定机位渲染", view)
+            live_videos = [
+                *videos,
+                {
+                    "file": None,
+                    "sha256": None,
+                    "mp4_ready": False,
+                    "viewpoint": view,
+                    "camera_angle_deg": config.camera_angles_deg[v],
+                    "source_frames": len(frames),
+                    "start_s": timeline[0]["time_s"],
+                    "end_s": timeline[-1]["time_s"],
+                    "timeline": list(timeline),
+                },
+            ]
+            write_json(
+                out / "live-video.json",
+                {
+                    "schema": "ai07.simulation-video.v1",
+                    "status": "rendering",
+                    "completed": completed,
+                    "total": total,
+                    "videos": live_videos,
+                },
+            )
         output = out / f"camera-{v}.mp4"
         spec = {
             "width": config.width,

@@ -321,7 +321,7 @@ def editor_fds_input(config):
         )
     emitted_materials = set()
     for box in boxes:
-        if box.get("fuel") and (not box.get("ignited") or not box["name"].startswith("structure_")):
+        if not box.get("ignited") and box.get("fuel"):
             mat = _material_spec(box["fuel"])
             key = mat["key"]
             if key not in emitted_materials:
@@ -339,28 +339,16 @@ def editor_fds_input(config):
         bounds = ",".join(f"{n:g}" for n in box["bounds"])
         if box.get("ignited"):
             a = box["bounds"]
-            if box["name"].startswith("structure_"):
-                # 顶面＋四侧全部燃烧：按真实燃烧面积分摊，保证总 HRR 回到标称值
-                w, d, h = a[1] - a[0], a[3] - a[2], a[5] - a[4]
-                area = w * d + 2 * (w * h + d * h)
-            else:
-                area = (a[1] - a[0]) * (a[3] - a[2])
+            # 顶面＋四侧全部燃烧：按真实燃烧面积分摊，保证总 HRR 回到标称值，火焰从底部/侧面向上包住起火物体
+            w, d, h = a[1] - a[0], a[3] - a[2], a[5] - a[4]
+            area = w * d + 2 * (w * h + d * h)
             surface = f"IGNITION_{i}"
             lines.append(
                 f"&SURF ID='{surface}', HRRPUA={config.peak_hrr_kw / burners / area:g}, RAMP_Q='{object_ramp}' /"
             )
-            if box["name"].startswith("structure_"):
-                # 可燃结构（罐体/油池等）顶面与四周全部燃烧，火包住结构，任何机位可见
-                lines.append(
-                    f"&OBST ID='{box['name']}', XB={bounds}, SURF_IDS='{surface}','{surface}','INERT' /"
-                )
-            else:
-                side_surf = (
-                    f"FUEL_{_material_spec(box['fuel'])['key']}" if box.get("fuel") else "INERT"
-                )
-                lines.append(
-                    f"&OBST ID='{box['name']}', XB={bounds}, SURF_IDS='{surface}','{side_surf}','INERT' /"
-                )
+            lines.append(
+                f"&OBST ID='{box['name']}', XB={bounds}, SURF_IDS='{surface}','{surface}','INERT' /"
+            )
         elif box.get("fuel"):
             mat = _material_spec(box["fuel"])
             lines.append(f"&OBST ID='{box['name']}', XB={bounds}, SURF_ID='FUEL_{mat['key']}' /")

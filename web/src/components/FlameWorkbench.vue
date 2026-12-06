@@ -1,14 +1,15 @@
 <script setup lang="ts">
 import {computed,onMounted,onUnmounted,ref,watch} from 'vue'
-import {ArrowRight,ChevronDown,RefreshCw} from 'lucide-vue-next'
+import {ArrowRight,Box,ChevronDown,Layers,Plus,RefreshCw,SlidersHorizontal,Sparkles,X} from 'lucide-vue-next'
 import {api,statusNames,time} from '../api'
 import roomCover from '../assets/preset-covers/room.jpg'
 import forestCover from '../assets/preset-covers/forest.jpg'
 import industrialCover from '../assets/preset-covers/industrial.jpg'
 
 type Reference={id:string;name:string;purpose:string;count:number}
-const props=defineProps<{project:string;scenes:any[];runs:any[];samples:any[]}>()
-const emit=defineEmits<{sample:[sample:any];samples:[run:string]}>()
+type SceneTemplate={id:string;name:string;base_scenario:string;description:string;domain_m:number[];cell_size_m:number;cells:number}
+const props=withDefaults(defineProps<{project:string;scenes:any[];runs:any[];samples:any[];canBuild?:boolean}>(),{canBuild:true})
+const emit=defineEmits<{sample:[sample:any];samples:[run:string];sceneCreated:[scene:any]}>()
 const covers:Record<string,string>={'房间火灾':roomCover,'林区火灾':forestCover,'工业区火灾':industrialCover}
 const query=new URLSearchParams(location.search)
 const requestedReference=query.get('reference')
@@ -19,10 +20,18 @@ const jobs=ref<any[]>([]),refs=ref<Reference[]>([]),inspected=ref<Reference|null
 const jobsLoading=ref(true),error=ref(''),referenceError=ref('')
 const autoInput=ref(requestedReference?`reference:${requestedReference}`:''),autoCount=ref(9)
 const autoBusy=ref(false),autoError=ref(''),autoJob=ref(''),autoKey=ref('')
+const showTemplateModal=ref(false),templates=ref<SceneTemplate[]>([]),templatesLoading=ref(false),templatesError=ref('')
+const templateCategory=ref('all'),creatingTemplateId=ref(''),templateCreateError=ref('')
 const realRuns=computed(()=>props.runs.filter(run=>run.route==='real'))
 const scene=computed(()=>props.scenes.find(row=>row.id===sceneId.value))
+const templateCategories=computed(()=>{
+ const set=new Set(templates.value.map(t=>t.base_scenario).filter(Boolean))
+ return ['all',...set]
+})
+const filteredTemplates=computed(()=>templateCategory.value==='all'?templates.value:templates.value.filter(t=>t.base_scenario===templateCategory.value))
 const sceneJobs=computed(()=>jobs.value.filter(job=>['video','generate','editor','synthesis','detector-inference'].includes(job.kind)&&
  (job.payload.scene_id===sceneId.value||job.payload.scene_ids?.includes(sceneId.value))))
+const hasNonFdsSuccess=computed(()=>sceneJobs.value.some(job=>job.status==='succeeded'&&(job.kind==='editor'||(job.kind==='video'&&job.payload.route!=='physics'))))
 const sources=computed(()=>sceneJobs.value.filter(job=>job.kind==='video'&&job.status==='succeeded'&&
  job.payload.route==='physics'&&job.result.video_url&&job.payload.scene_revision===scene.value?.config.editor_scene?.revision)
  .sort((a,b)=>Number(Boolean(a.payload.real_reference))-Number(Boolean(b.payload.real_reference))))
@@ -85,8 +94,8 @@ function pageUrl(page:string,options:Record<string,string>={}){
  return `/?${new URLSearchParams({project:props.project,...options})}#${page}`
 }
 function jobLink(id:string){return pageUrl('jobs',{job:id})}
-function editorUrl(tab:string|null,options:Record<string,string>={}){
- return `/scene-editor/?${new URLSearchParams({project:props.project,scene:sceneId.value,...(tab?{tab}:{}),...options})}`
+function editorUrl(tab:string|null,options:Record<string,string>={},targetSceneId=sceneId.value){
+ return `/scene-editor/?${new URLSearchParams({project:props.project,scene:targetSceneId,...(tab?{tab}:{}),...options})}`
 }
 function chooseReference(row:Reference|null){
  inspected.value=row
@@ -96,6 +105,34 @@ function chooseReference(row:Reference|null){
 function toggleManagement(event:Event){
  manage.value=(event.target as HTMLDetailsElement).open
  if(manage.value)visited.value=true
+}
+async function loadTemplates(){
+ if(templates.value.length||templatesLoading.value)return
+ templatesLoading.value=true;templatesError.value=''
+ try{
+  const catalog=await api(`/projects/${props.project}/scene-editor/catalog`)
+  if(active)templates.value=catalog.templates??[]
+ }catch(e){if(active)templatesError.value=(e as Error).message}
+ finally{if(active)templatesLoading.value=false}
+}
+function openTemplateModal(){
+ showTemplateModal.value=true
+ templateCreateError.value=''
+ void loadTemplates()
+}
+async function createFromTemplate(template:SceneTemplate,openEditor:boolean){
+ if(creatingTemplateId.value)return
+ creatingTemplateId.value=template.id;templateCreateError.value=''
+ try{
+  const created=await api(`/projects/${props.project}/scene-editor/templates/${encodeURIComponent(template.id)}`,'POST')
+  emit('sceneCreated',created)
+  sceneId.value=created.id
+  showTemplateModal.value=false
+  if(openEditor){
+   location.assign(editorUrl(null,{reference_mode:'independent'},created.id))
+  }
+ }catch(e){templateCreateError.value=(e as Error).message}
+ finally{creatingTemplateId.value=''}
 }
 watch(()=>props.scenes,rows=>{
  if(rows.length&&!rows.some(row=>row.id===sceneId.value))sceneId.value=rows[0].id
@@ -143,20 +180,32 @@ onUnmounted(()=>{active=false;window.clearInterval(timer)})
  <div class="dataset-workflow">
   <div class="workbench-panels">
    <section class="workbench-panel" aria-labelledby="condition-heading">
-    <div class="panel-heading"><h2 id="condition-heading">场景仿真</h2><span v-if="scene?.config.editor_scene">第 {{scene.config.editor_scene.revision}} 版</span></div>
+    <div class="panel-heading">
+     <div class="panel-title-group">
+      <span class="step-pill">STEP 01</span>
+      <div>
+       <h2 id="condition-heading">场景搭建与物理仿真</h2>
+       <p class="panel-desc">选择已有场景或从预设模板新建，在 3D 编辑器中完成布景、火源放置与物理仿真求解。</p>
+      </div>
+     </div>
+     <div class="panel-heading-right">
+      <span v-if="scene?.config.editor_scene" class="rev-tag">第 {{scene.config.editor_scene.revision}} 版</span>
+      <button v-if="canBuild" type="button" class="secondary small" @click="openTemplateModal"><Plus :size="14"/>从预设新建场景</button>
+     </div>
+    </div>
     <div class="operation-body" :class="{'with-preview':scenePreview||source}">
      <div class="scene-controls">
      <label class="workbench-field">
-      <span>选择场景</span>
+      <span>当前场景</span>
       <select v-model="sceneId" :disabled="!scenes.length">
-       <option v-if="!scenes.length" value="">暂无场景</option>
+       <option v-if="!scenes.length" value="">暂无场景，请先从预设新建</option>
        <option v-for="row in scenes" :key="row.id" :value="row.id">{{row.name}}</option>
       </select>
      </label>
      <div class="actions">
-      <a v-if="scene" class="primary editor-launch" :href="editorUrl(null,{reference_mode:'independent'})">进入场景编辑器 <ArrowRight :size="16"/></a>
-      <button v-else type="button" class="primary editor-launch" disabled>进入场景编辑器</button>
-      <a v-if="scene" class="text-button" :href="editorUrl('render',{reference_mode:'independent'})">仿真设置</a>
+      <a v-if="scene" class="primary editor-launch" :href="editorUrl(null,{reference_mode:'independent'})"><Box :size="15"/>进入 3D 场景编辑器 <ArrowRight :size="15"/></a>
+      <button v-else type="button" class="primary editor-launch" disabled><Box :size="15"/>进入 3D 场景编辑器</button>
+      <a v-if="scene" class="secondary" :href="editorUrl('render',{reference_mode:'independent'})"><SlidersHorizontal :size="14"/>配置仿真参数</a>
      </div>
      <section v-if="simulationParameters.length" class="simulation-parameters" aria-labelledby="simulation-parameters-heading">
       <h3 id="simulation-parameters-heading">所选工况参数</h3>
@@ -176,30 +225,41 @@ onUnmounted(()=>{active=false;window.clearInterval(timer)})
          <option v-for="frame in frames" :key="frame.sample_id" :value="frame.sample_id">{{frameLabel(frame)}}</option>
         </select>
        </label>
-       <a v-if="source" class="text-button" :href="jobLink(source.id)">查看仿真视频 <ArrowRight :size="14"/></a>
+       <a v-if="source" class="text-button" :href="jobLink(source.id)">查看仿真回放 <ArrowRight :size="14"/></a>
       </div>
      </div>
     </div>
    </section>
 
    <section class="workbench-panel" aria-labelledby="synthesis-heading">
-    <div class="panel-heading"><h2 id="synthesis-heading">数据合成</h2></div>
+    <div class="panel-heading">
+     <div class="panel-title-group">
+      <span class="step-pill">STEP 02</span>
+      <div>
+       <h2 id="synthesis-heading">复用物理场批量合成</h2>
+       <p class="panel-desc">复用步骤 01 已完成的 FDS 物理场工况，无需重算物理场即可组合天气、机位、曝光与扩散增强，批量产出带框训练数据。</p>
+      </div>
+     </div>
+    </div>
     <div class="operation-body" :class="{'with-preview':source}">
      <div class="synthesis-controls">
     <label class="workbench-field">
-     <span>来源工况</span>
+     <span>来源 FDS 工况</span>
      <select v-model="sourceId" :disabled="!sources.length">
-      <option v-if="!sources.length" value="">{{jobsLoading?'正在读取工况…':error?'工况读取失败':solving?'仿真正在运行':'暂无可用的 FDS 工况'}}</option>
+      <option v-if="!sources.length" value="">{{jobsLoading?'正在读取工况…':error?'工况读取失败':solving?'FDS 仿真正在运行…':'暂无可用的 FDS 物理场工况'}}</option>
       <option v-for="job in sources" :key="job.id" :value="job.id">{{job.payload.name}} · {{time(job.created)}}</option>
      </select>
     </label>
     <div class="actions">
-     <a v-if="source" class="secondary synthesis-launch" :href="editorUrl('synthesis',{reference_mode:'independent',job:source.id})">进入数据合成 <ArrowRight :size="16"/></a>
-     <button v-else type="button" class="secondary synthesis-launch" disabled>进入数据合成</button>
-     <a v-if="!source&&solving" class="text-button" :href="jobLink(solving.id)">查看仿真进度</a>
+     <a v-if="source" class="secondary synthesis-launch" :href="editorUrl('synthesis',{reference_mode:'independent',job:source.id})"><Sparkles :size="15"/>去编辑器配置合成批次 <ArrowRight :size="15"/></a>
+     <button v-else type="button" class="secondary synthesis-launch" disabled><Sparkles :size="15"/>去编辑器配置合成批次</button>
+     <a v-if="!source&&solving" class="text-button" :href="jobLink(solving.id)">查看仿真进度 <ArrowRight :size="14"/></a>
      <button v-else-if="!source&&error" type="button" class="text-button" @click="refresh">重试读取工况</button>
-     <p v-else-if="!source&&!jobsLoading&&scene" class="context-note">完成当前场景的 FDS 仿真后可用。</p>
     </div>
+    <p v-if="!source&&!jobsLoading&&!solving&&scene" class="context-note fds-tip">
+     <template v-if="hasNonFdsSuccess">当前场景已有写实 Blender 渲染结果，但多条件批量合成需复用 FDS 物理场。请在「配置仿真参数」中选择「FDS 物理场」运行一次仿真。</template>
+     <template v-else>完成当前场景的 FDS 物理场仿真后，即可在此复用物理场批量合成训练数据。</template>
+    </p>
      </div>
 
     <section v-if="source" class="batch-preview" aria-label="此工况的合成样本">
@@ -255,16 +315,57 @@ onUnmounted(()=>{active=false;window.clearInterval(timer)})
    <p v-else-if="!history.length" class="context-note">{{jobsLoading?'正在读取作业…':'当前场景暂无作业。'}}</p>
    <ul v-else class="job-list"><li v-for="job in history" :key="job.id"><a :href="jobLink(job.id)">{{job.payload.name||'作业'}}</a><span class="badge" :class="job.status">{{statusNames[job.status]||job.status}}</span></li></ul>
   </details>
+
+  <div v-if="showTemplateModal" class="template-backdrop" role="dialog" aria-modal="true" aria-labelledby="template-modal-title" @click.self="showTemplateModal=false">
+   <div class="template-modal">
+    <header class="template-modal-head">
+     <div>
+      <h2 id="template-modal-title"><Layers :size="18"/>从预设模板新建场景</h2>
+      <p>选择一个基础场景模板创建副本，创建后可在 3D 编辑器中自由增删物体、移动火源与调整机位。</p>
+     </div>
+     <button type="button" class="icon-button" aria-label="关闭弹窗" @click="showTemplateModal=false"><X :size="18"/></button>
+    </header>
+    <div class="template-filter-bar" role="tablist" aria-label="模板分类">
+     <button v-for="cat in templateCategories" :key="cat" type="button" role="tab" :aria-selected="templateCategory===cat" :class="{active:templateCategory===cat}" @click="templateCategory=cat">{{cat==='all'?'全部预设':cat}}</button>
+    </div>
+    <p v-if="templatesError||templateCreateError" class="message error" role="alert">{{templatesError||templateCreateError}}</p>
+    <div v-if="templatesLoading" class="template-loading" role="status">正在加载预设场景模板…</div>
+    <div v-else class="template-grid">
+     <article v-for="tpl in filteredTemplates" :key="tpl.id" class="template-card">
+      <div class="template-cover">
+       <img v-if="covers[tpl.base_scenario]" :src="covers[tpl.base_scenario]" :alt="tpl.name" loading="lazy">
+       <span class="template-badge">{{tpl.base_scenario}}</span>
+      </div>
+      <div class="template-body">
+       <h3>{{tpl.name}}</h3>
+       <p>{{tpl.description}}</p>
+       <div class="template-meta">
+        <span>计算域 {{tpl.domain_m.join('×')}} m</span>
+        <span>推荐网格 {{tpl.cell_size_m}} m</span>
+       </div>
+       <div class="template-actions">
+        <button type="button" class="primary small" :disabled="Boolean(creatingTemplateId)" @click="createFromTemplate(tpl,true)">{{creatingTemplateId===tpl.id?'创建中…':'创建并编辑'}}</button>
+        <button type="button" class="secondary small" :disabled="Boolean(creatingTemplateId)" @click="createFromTemplate(tpl,false)">仅创建</button>
+       </div>
+      </div>
+     </article>
+    </div>
+   </div>
+  </div>
  </div>
 </template>
 
 <style scoped>
 .dataset-workflow{display:grid;gap:16px}
-.workbench-panels{display:grid;gap:16px;min-width:0}
-.workbench-panel{display:grid;gap:16px;min-width:0;padding:clamp(16px,2vw,26px);border:0;border-radius:12px;background:var(--surface);box-shadow:var(--card-shadow)}
-.panel-heading{display:flex;align-items:baseline;justify-content:space-between;gap:12px}
-.panel-heading h2{margin:0;font-size:21px;line-height:1.3}
-.panel-heading span{color:var(--muted);font-size:12px;font-variant-numeric:tabular-nums}
+.workbench-panels{display:grid;gap:18px;min-width:0}
+.workbench-panel{display:grid;gap:18px;min-width:0;padding:clamp(18px,2.2vw,28px);border:1px solid var(--line-2);border-radius:14px;background:var(--surface);box-shadow:var(--card-shadow)}
+.panel-heading{display:flex;align-items:flex-start;justify-content:space-between;flex-wrap:wrap;gap:12px 16px}
+.panel-title-group{display:flex;align-items:flex-start;gap:12px;min-width:0;flex:1}
+.step-pill{display:inline-flex;align-items:center;justify-content:center;padding:4px 9px;border-radius:6px;background:var(--soft);color:var(--orange);font-size:11px;font-weight:700;letter-spacing:.08em;white-space:nowrap;margin-top:3px}
+.panel-heading h2{margin:0;font-size:19px;line-height:1.35}
+.panel-desc{margin:4px 0 0;font-size:13px;color:var(--muted);line-height:1.55;max-width:68ch}
+.panel-heading-right{display:flex;align-items:center;gap:10px;flex-shrink:0}
+.rev-tag{padding:3px 9px;border-radius:99px;background:var(--surface-2);color:var(--muted);font-size:12px;font-variant-numeric:tabular-nums}
 .operation-body{display:grid;gap:16px;min-width:0}
 .operation-body.with-preview{grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:clamp(18px,3vw,38px);align-items:start}
 .scene-controls,.synthesis-controls{display:grid;align-content:start;gap:12px;min-width:0;max-width:560px}
@@ -277,16 +378,17 @@ onUnmounted(()=>{active=false;window.clearInterval(timer)})
 .preview-controls,.preview-controls label{display:flex;align-items:center;flex-wrap:wrap;gap:8px 12px;min-width:0;font-size:13px}
 .preview-controls{justify-content:space-between}
 .preview-controls select{min-height:32px;padding-block:4px;min-width:0;max-width:100%}
-.scene-preview{position:relative;min-width:0;margin:0;border-radius:7px;overflow:hidden;background:var(--sidebar)}
+.scene-preview{position:relative;min-width:0;margin:0;border-radius:9px;overflow:hidden;background:var(--sidebar)}
 .scene-preview img{display:block;width:100%;height:clamp(160px,16vw,224px);object-fit:cover}
 .scene-preview figcaption{position:absolute;inset:auto auto 9px 10px;max-width:calc(100% - 20px);padding:4px 8px;border-radius:4px;background:rgba(32,24,19,.84);color:#fff;font-size:11.5px}
 .workbench-field,.auto-form label{display:grid;min-width:0;gap:6px;font-size:13px}
-.workbench-field>span{font-weight:600}
+.workbench-field>span{font-weight:600;color:var(--ink)}
 .workbench-field select,.auto-form select,.auto-form input{width:100%;min-width:0}
 .editor-launch{background:var(--grad);color:#fff}
 .editor-launch:hover:not(:disabled){filter:brightness(1.05)}
-.synthesis-launch:not(:disabled){background:var(--surface-2);color:var(--ink)}
-.synthesis-launch:hover:not(:disabled){background:#efe0ca}
+.synthesis-launch:not(:disabled){background:var(--surface-2);color:var(--ink);border:1px solid var(--line)}
+.synthesis-launch:hover:not(:disabled){background:#efe0ca;border-color:#d8c4a6}
+.fds-tip{margin:0;padding:10px 12px;border-radius:8px;background:var(--soft);color:var(--muted);font-size:12.5px;line-height:1.6}
 .batch-preview{display:grid;gap:9px;min-width:0}
 .batch-preview-heading,.batch-caption{display:flex;justify-content:space-between;align-items:baseline;flex-wrap:wrap;gap:6px 12px}
 .batch-preview h3{margin:0;font-size:14px;font-weight:650}
@@ -298,7 +400,7 @@ onUnmounted(()=>{active=false;window.clearInterval(timer)})
 .sample-strip button:hover{outline:2px solid var(--orange);outline-offset:1px}
 .actions .context-note,.mode-panel .context-note{margin:0}
 .mode-panel{display:grid;justify-items:start;gap:12px;padding-bottom:4px}
-.actions,.job-heading{display:flex;align-items:center;flex-wrap:wrap;gap:10px 14px}
+.actions,.job-heading{display:flex;align-items:center;flex-wrap:wrap;gap:10px 12px}
 .job-heading{justify-content:space-between}
 .calibration-option{border-top:1px solid var(--line);min-width:0}
 .calibration-option>summary{display:flex;align-items:center;justify-content:space-between;gap:12px;list-style:none;padding:12px 0 0;font-size:13px;font-weight:600;cursor:pointer}
@@ -315,7 +417,31 @@ onUnmounted(()=>{active=false;window.clearInterval(timer)})
 .recent-jobs summary{width:fit-content;cursor:pointer;color:var(--muted);font-size:13px}
 .recent-jobs .job-heading{margin-top:8px}
 .job-list{list-style:none;margin:0;padding:0}.job-list li{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:8px 0;border-bottom:1px solid var(--line)}.job-list a{overflow-wrap:anywhere}.job-list .badge{flex-shrink:0}
+
+.template-backdrop{position:fixed;inset:0;z-index:80;background:rgba(36,26,18,.52);backdrop-filter:blur(4px);display:grid;place-items:center;padding:24px}
+.template-modal{width:min(960px,100%);max-height:min(84vh,780px);display:flex;flex-direction:column;gap:16px;padding:24px;border-radius:16px;background:var(--surface);box-shadow:0 24px 64px rgba(32,20,10,.32);overflow:hidden}
+.template-modal-head{display:flex;align-items:flex-start;justify-content:space-between;gap:16px}
+.template-modal-head h2{display:flex;align-items:center;gap:8px;margin:0;font-size:19px}
+.template-modal-head p{margin:4px 0 0;font-size:13px;color:var(--muted)}
+.template-filter-bar{display:flex;flex-wrap:wrap;gap:8px;border-bottom:1px solid var(--line);padding-bottom:12px}
+.template-filter-bar button{padding:6px 13px;border-radius:99px;background:var(--surface-2);color:var(--muted);font-size:12.5px;font-weight:600;transition:background var(--t-fast) var(--ease),color var(--t-fast) var(--ease)}
+.template-filter-bar button:hover{color:var(--ink)}
+.template-filter-bar button.active{background:var(--orange);color:#fff}
+.template-loading{padding:40px 16px;text-align:center;color:var(--muted);font-size:13.5px}
+.template-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:14px;overflow-y:auto;padding-right:4px}
+.template-card{display:flex;flex-direction:column;border:1px solid var(--line);border-radius:12px;background:var(--paper);overflow:hidden;transition:border-color var(--t-fast) var(--ease),box-shadow var(--t-fast) var(--ease)}
+.template-card:hover{border-color:#d8b892;box-shadow:0 8px 20px rgba(150,90,40,.12)}
+.template-cover{position:relative;height:112px;background:var(--sidebar);overflow:hidden}
+.template-cover img{width:100%;height:100%;object-fit:cover;display:block}
+.template-badge{position:absolute;top:8px;left:8px;padding:3px 8px;border-radius:99px;background:rgba(32,24,19,.8);color:#fff;font-size:11px;font-weight:600}
+.template-body{display:flex;flex-direction:column;gap:8px;padding:14px;flex:1}
+.template-body h3{margin:0;font-size:14.5px;font-weight:650;color:var(--ink)}
+.template-body p{margin:0;font-size:12.5px;color:var(--muted);line-height:1.55;flex:1}
+.template-meta{display:flex;flex-wrap:wrap;gap:6px 12px;font-size:11.5px;color:var(--muted);font-variant-numeric:tabular-nums;padding-top:4px;border-top:1px dashed var(--line)}
+.template-actions{display:flex;gap:8px;margin-top:4px}
+.template-actions .primary{flex:1}
+
 @media(max-width:1100px){.auto-form{grid-template-columns:minmax(0,1fr) minmax(92px,auto)}.auto-form button{grid-column:1/-1;justify-self:start}}
-@media(max-width:850px){.operation-body.with-preview{grid-template-columns:1fr;gap:14px}.scene-preview img{height:auto;aspect-ratio:16/9}}
+@media(max-width:850px){.operation-body.with-preview{grid-template-columns:1fr;gap:14px}.scene-preview img{height:auto;aspect-ratio:16/9}.template-backdrop{padding:12px}.template-modal{padding:18px}}
 @media(max-width:420px){.auto-form{grid-template-columns:1fr}}
 </style>
