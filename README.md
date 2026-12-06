@@ -1,5 +1,7 @@
 # AI-07 火焰数据集建模
 
+[查看 platform-new 的版本差异、升级方法和 FID／检测 A/B 填写说明](docs/platform-new-升级说明.md)。
+
 日常启动复用已准备的本地镜像，不访问Docker Hub；更新源码后追加 `-Rebuild` / `--rebuild`。首次下载/构建遇到EOF等网络错误会有限重试，持续失败时按部署文档检查Docker网络或代理。
 
 ## 快速开始：在自己的电脑运行平台
