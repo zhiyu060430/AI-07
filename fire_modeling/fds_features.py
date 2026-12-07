@@ -151,9 +151,7 @@ def _smoke_layer_metrics(
 
         # Scan from highest fluid layer downward (skipping solid ceiling slabs).
         idx = top_fluid
-        while idx > 0 and (
-            _in_layer(idx) or (z[idx] >= 0.5 * room_height and _in_layer(idx - 1))
-        ):
+        while idx > 0 and (_in_layer(idx) or (z[idx] >= 0.5 * room_height and _in_layer(idx - 1))):
             idx -= 1
         if idx == 0 and _in_layer(0):
             layer_height = float(z[0])

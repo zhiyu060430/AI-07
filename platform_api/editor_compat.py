@@ -314,9 +314,7 @@ def generate(project: str, data: dict, user=Depends(web.current_user), db=Depend
                 **tuning,
                 "effective": effective,
                 "applied_fields": [
-                    s["field"]
-                    for s in tuning["suggestions"]
-                    if effective[s["field"]] == s["value"]
+                    s["field"] for s in tuning["suggestions"] if effective[s["field"]] == s["value"]
                 ],
             }
         jobs.append(web.enqueue(db, project, user, payload, "video"))

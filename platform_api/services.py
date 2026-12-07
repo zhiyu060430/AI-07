@@ -138,9 +138,7 @@ def sample_views(run):
     config = manifest.get("config") or {}
     scene_catalog = root / "real-scene-catalog.json"
     catalog_data = (
-        read_json(scene_catalog)
-        if run.route == "real" and scene_catalog.is_file()
-        else {}
+        read_json(scene_catalog) if run.route == "real" and scene_catalog.is_file() else {}
     )
     real_scene_default = catalog_data.get("real_scene")
     real_scene_overrides = catalog_data.get("samples") or {}
