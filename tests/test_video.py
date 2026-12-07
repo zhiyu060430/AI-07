@@ -18,7 +18,7 @@ def test_encoded_boundaries_are_separate_from_physical_time():
     assert not dense["timeline"][0]["encoded"] and dense["timeline"][1]["encoded"]
 
 
-def test_video_uses_fixed_camera_chronological_real_fields(tmp_path, monkeypatch):
+def test_video_uses_fixed_camera_chronological_real_fields(tmp_path, fake_blender_encoder):
     c = SceneConfig(width=64, height=64)
     volume = tmp_path / "physics/volume"
     volume.mkdir(parents=True)
@@ -44,12 +44,6 @@ def test_video_uses_fixed_camera_chronological_real_fields(tmp_path, monkeypatch
                 Image.new("RGB", (64, 64)), Image.new("L", (64, 64)), "fds_openvdb_volume"
             )
 
-    def encode(args, **kw):
-        out_arg = Path(args[-1])
-        target = Path(read_json(out_arg)["output"]) if out_arg.suffix == ".json" else out_arg
-        target.write_bytes(b"fake-test-mp4" * 20)
-
-    monkeypatch.setattr(video.subprocess, "run", encode)
     result = video.render_video(c, tmp_path, renderer=Engine())
     assert [r.volume.name for r in requests] == ["0.npz", "1.npz", "2.npz"]
     assert {r.viewpoint for r in requests} == {"侧视"}
@@ -79,7 +73,9 @@ def test_video_worker_and_reused_generation_have_separate_plans(tmp_path, monkey
         worker.command_plan({"id": "d" * 24, "kind": "generate", "payload": p})
 
 
-def test_video_supports_frame_sequence_without_mp4_and_on_demand_encode(tmp_path, monkeypatch):
+def test_video_supports_frame_sequence_without_mp4_and_on_demand_encode(
+    tmp_path, fake_blender_encoder
+):
     c = SceneConfig(width=64, height=64)
     volume = tmp_path / "physics/volume"
     volume.mkdir(parents=True)
@@ -103,22 +99,13 @@ def test_video_supports_frame_sequence_without_mp4_and_on_demand_encode(tmp_path
                 Image.new("RGB", (64, 64)), Image.new("L", (64, 64)), "fds_openvdb_volume"
             )
 
-    called = []
-
-    def encode(args, **kw):
-        called.append(args)
-        out_arg = Path(args[-1])
-        target = Path(read_json(out_arg)["output"]) if out_arg.suffix == ".json" else out_arg
-        target.write_bytes(b"fake-on-demand-mp4" * 20)
-
-    monkeypatch.setattr(video.subprocess, "run", encode)
     result = video.render_video(c, tmp_path, renderer=Engine(), encode_mp4=False)
-    assert not called
+    assert not fake_blender_encoder
     assert result["videos"][0]["file"] is None
     assert result["videos"][0]["mp4_ready"] is False
     video.validate_video(tmp_path, read_json(tmp_path / "physics/handoff.json")["config"])
     encoded = video.encode_video_file(tmp_path / "video", 0)
-    assert len(called) == 1
+    assert len(fake_blender_encoder) == 1
     assert encoded["file"] == "camera-0.mp4" and encoded["mp4_ready"] is True
 
 

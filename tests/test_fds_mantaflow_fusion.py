@@ -164,7 +164,7 @@ def test_legacy_npz_on_the_fly_feature_extraction(tmp_path):
 
 
 def test_video_and_dataset_export_preserve_fire_only_and_emit_smoke_and_physics(
-    tmp_path, monkeypatch
+    tmp_path, fake_blender_encoder
 ):
     from fire_modeling import video
 
@@ -210,11 +210,6 @@ def test_video_and_dataset_export_preserve_fire_only_and_emit_smoke_and_physics(
             ImageDraw.Draw(smoke).rectangle((10, 5, 50, 30), fill=200)
             return RenderResult(rgb, mask, "fds_guided_mantaflow", smoke_mask=smoke)
 
-    def fake_encode(args, **kw):
-        spec = read_json(Path(args[-1]))
-        Path(spec["output"]).write_bytes(b"fake-mp4" * 20)
-
-    monkeypatch.setattr(video.subprocess, "run", fake_encode)
     video.render_video(c, tmp_path, renderer=GuidedEngine())
 
     run_dir = tmp_path / "video"

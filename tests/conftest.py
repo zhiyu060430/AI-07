@@ -8,9 +8,26 @@ from fastapi.testclient import TestClient
 from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
 
+from fire_modeling import video
 from fire_modeling.config import SceneConfig
+from fire_modeling.io import read_json
 from fire_modeling.pipeline import run_pipeline
 from platform_api import app as web, integrations, services
+
+
+@pytest.fixture
+def fake_blender_encoder(monkeypatch):
+    """Simulate Blender discovery and encoding independently of host installations."""
+    calls = []
+
+    def encode(args, **kwargs):
+        calls.append(args)
+        spec = read_json(Path(args[-1]))
+        Path(spec["output"]).write_bytes(b"fake-blender-mp4" * 20)
+
+    monkeypatch.setattr(video, "_resolve_blender", lambda blender: "fake-blender")
+    monkeypatch.setattr(video.subprocess, "run", encode)
+    return calls
 
 
 @pytest.fixture
