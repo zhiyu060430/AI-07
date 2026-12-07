@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import {computed,onMounted,ref,watch} from 'vue'
-import {ArrowRight} from 'lucide-vue-next'
+import {ArrowRight,Flame,Scan} from 'lucide-vue-next'
 import {api,time,statusNames} from '../api'
 import FlameMotionEvidence from './FlameMotionEvidence.vue'
 import {detectorVerdict,distributionDelta,evaluationResultPages,fidBatchSelections,type FidSelection} from './experimentSummary'
@@ -433,7 +433,27 @@ const detBlocked=computed(()=>{
     <p v-else-if="selectedInput&&currentChoice&&!results.some(e=>isSelectedFid(e.result.evaluation_snapshot))" class="context-note">当前组合暂无结果。下方显示已有记录。</p>
     <article v-if="currentResultPage" :key="currentResultPage.id" class="experiment-record">
      <section v-for="e in currentResults" :key="e.id" class="distribution-view">
-     <p class="quiet-label">{{time(e.created)}}<template v-if="e.result.evaluation_snapshot?.view"> · {{e.result.evaluation_snapshot.view==='flame'?'火焰区域':'整图'}}</template><template v-if="selectedInput&&currentChoice"> · {{isSelectedFid(e.result.evaluation_snapshot)?'当前数据组合':'其他数据组合'}}</template></p>
+      <div class="distribution-view-head">
+       <div class="distribution-tags">
+        <span
+         v-if="e.result.evaluation_snapshot?.view"
+         class="view-tag"
+         :class="e.result.evaluation_snapshot.view==='flame'?'flame':'whole'"
+        >
+         <Flame v-if="e.result.evaluation_snapshot.view==='flame'" :size="14" />
+         <Scan v-else :size="14" />
+         {{e.result.evaluation_snapshot.view==='flame'?'火焰区域':'整图'}}
+        </span>
+        <span
+         v-if="selectedInput&&currentChoice"
+         class="scope-tag"
+         :class="{matched:isSelectedFid(e.result.evaluation_snapshot)}"
+        >
+         {{isSelectedFid(e.result.evaluation_snapshot)?'当前数据组合':'其他数据组合'}}
+        </span>
+       </div>
+       <span class="quiet-label">{{time(e.created)}}</span>
+      </div>
      <div class="verdict neutral"><span class="verdict-word">{{String(e.result.metric).toLowerCase().startsWith('fid')?e.result.metric:'颜色JS'}} {{e.result.value?.toFixed(2)??'—'}}</span><span class="verdict-sentence">{{String(e.result.metric).toLowerCase().startsWith('fid')?'越低越像；小样本只能验证流程':'颜色分布快查，非FID'}}</span></div>
      <dl class="result-inputs">
       <dt>{{e.result.evaluation_snapshot?.real_reference?'真实参照':'真实批次'}}</dt>
@@ -525,6 +545,13 @@ const detBlocked=computed(()=>{
 .result-inputs dt{color:var(--muted)}
 .result-inputs dd{margin:0;font-weight:600}
 .distribution-view + .distribution-view{border-top:1px solid var(--line);margin-top:18px;padding-top:18px}
+.distribution-view-head{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;margin-bottom:4px}
+.distribution-tags{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.view-tag{display:inline-flex;align-items:center;gap:5px;font-size:12.5px;font-weight:700;padding:4px 10px;border-radius:99px;line-height:1.4}
+.view-tag.whole{background:#e3ecf5;color:#2c5282;border:1px solid rgba(44,82,130,.2)}
+.view-tag.flame{background:#fde8dc;color:var(--orange);border:1px solid rgba(217,72,15,.28)}
+.scope-tag{display:inline-flex;align-items:center;font-size:11.5px;font-weight:600;padding:3px 9px;border-radius:99px;background:var(--soft);color:var(--muted);line-height:1.4}
+.scope-tag.matched{background:#e2f0e4;color:#2f7d4d}
 .comparison-metric{padding:16px 0;border-bottom:1px solid var(--line)}
 .bar-row{display:flex;align-items:center;gap:10px;margin:8px 0;font-size:12.5px}
 .bar-row meter{flex:1;min-width:50px;height:16px;accent-color:var(--muted)}
