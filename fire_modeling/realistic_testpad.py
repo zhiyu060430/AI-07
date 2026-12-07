@@ -619,14 +619,14 @@ def build_realistic_bonfire_pit(
         bm_wood.from_mesh(tmp_mesh)
         bpy.data.meshes.remove(tmp_mesh)
 
-    # Bottom crib layer (7 longer logs/pallet slats extending slightly past ash edge for realism)
+    # Bottom crib layer (7 longer logs/pallet slats forming a perimeter ring around the inner fire core)
     for i in range(7):
         ang = (i / 7.0) * math.pi * 2.0 + rng.uniform(-0.22, 0.22)
-        radial = fire_r * rng.uniform(0.22, 0.44)
+        radial = fire_r * rng.uniform(0.32, 0.56)
         cx = radial * math.cos(ang)
         cy = radial * math.sin(ang)
         length = fire_r * rng.uniform(1.35, 1.85)
-        radius = rng.uniform(0.042, 0.062)
+        radius = rng.uniform(0.044, 0.064)
         _add_log(
             (cx, cy, radius + 0.012),
             length,
@@ -635,36 +635,36 @@ def build_realistic_bonfire_pit(
             plank=(i % 3 == 0),
         )
 
-    # Mid leaned teepee/stacked layer (8 angled firewood logs + pallet boards)
-    for i in range(8):
-        ang = (i / 8.0) * math.pi * 2.0 + rng.uniform(-0.25, 0.25)
-        radial = fire_r * rng.uniform(0.18, 0.36)
+    # Mid leaned teepee/stacked layer (9 angled firewood logs leaning inward over the fire cavity)
+    for i in range(9):
+        ang = (i / 9.0) * math.pi * 2.0 + rng.uniform(-0.24, 0.24)
+        radial = fire_r * rng.uniform(0.28, 0.48)
         cx = radial * math.cos(ang)
         cy = radial * math.sin(ang)
-        length = fire_r * rng.uniform(1.15, 1.55)
-        radius = rng.uniform(0.032, 0.052)
-        pitch = rng.uniform(0.32, 0.56)
+        length = fire_r * rng.uniform(1.25, 1.65)
+        radius = rng.uniform(0.034, 0.054)
+        pitch = rng.uniform(0.38, 0.62)
         _add_log(
-            (cx, cy, 0.12 + rng.uniform(0.0, 0.07)),
+            (cx, cy, 0.14 + rng.uniform(0.0, 0.08)),
             length,
             radius,
             (rng.uniform(-0.12, 0.12), pitch, ang),
             plank=(i % 4 == 1),
         )
 
-    # Top smaller kindling / broken pallet slats (5 pieces)
-    for i in range(5):
-        ang = (i / 5.0) * math.pi * 2.0 + rng.uniform(-0.3, 0.3)
-        radial = fire_r * rng.uniform(0.08, 0.24)
+    # Top smaller kindling / broken pallet slats crisscrossing the upper core (6 pieces)
+    for i in range(6):
+        ang = (i / 6.0) * math.pi * 2.0 + rng.uniform(-0.3, 0.3)
+        radial = fire_r * rng.uniform(0.14, 0.32)
         cx = radial * math.cos(ang)
         cy = radial * math.sin(ang)
-        length = fire_r * rng.uniform(0.70, 1.12)
-        radius = rng.uniform(0.020, 0.034)
+        length = fire_r * rng.uniform(0.75, 1.18)
+        radius = rng.uniform(0.022, 0.036)
         _add_log(
-            (cx, cy, 0.20 + rng.uniform(0.0, 0.08)),
+            (cx, cy, 0.22 + rng.uniform(0.0, 0.09)),
             length,
             radius,
-            (rng.uniform(-0.2, 0.2), rng.uniform(0.35, 0.65), ang),
+            (rng.uniform(-0.2, 0.2), rng.uniform(0.35, 0.68), ang),
             plank=(i % 2 == 0),
         )
 
@@ -679,6 +679,76 @@ def build_realistic_bonfire_pit(
     scene.collection.objects.link(wood_obj)
     created_meshes.append(wood_obj)
     return created_meshes
+
+
+def build_bonfire_inner_emitter(
+    bpy,
+    scene,
+    fire_xy: tuple[float, float],
+    fire_size: tuple[float, float],
+    *,
+    name: str = "uav_bonfire_inner_emitter",
+    seed: int = 42,
+):
+    """Build an irregular multi-pocket emitter nestled INSIDE the woodpile (replaces cylinder)."""
+    import bmesh
+    from mathutils import Euler, Matrix, Vector
+
+    rng = random.Random(int(seed) + 1307)
+    fx, fy = float(fire_xy[0]), float(fire_xy[1])
+    fw, fd = float(fire_size[0]), float(fire_size[1])
+    fire_r = max(0.28, 0.5 * math.hypot(fw, fd))
+
+    bm = bmesh.new()
+
+    def _add_pocket(offset, radii, rot_euler):
+        sub = bmesh.new()
+        bmesh.ops.create_icosphere(sub, subdivisions=2, radius=1.0)
+        for v in sub.verts:
+            jitter = 0.72 + 0.55 * rng.random()
+            v.co.x *= radii[0] * jitter
+            v.co.y *= radii[1] * jitter
+            v.co.z *= radii[2] * jitter
+        xform = Matrix.Translation(Vector(offset)) @ Euler(rot_euler, "XYZ").to_matrix().to_4x4()
+        bmesh.ops.transform(sub, matrix=xform, verts=sub.verts)
+        tmp = bpy.data.meshes.new("_tmp_pocket")
+        sub.to_mesh(tmp)
+        sub.free()
+        bm.from_mesh(tmp)
+        bpy.data.meshes.remove(tmp)
+
+    # Central glowing ember heart nestled inside the lower log cavity
+    _add_pocket(
+        (rng.uniform(-0.05, 0.05), rng.uniform(-0.05, 0.05), 0.16),
+        (fire_r * 0.38, fire_r * 0.34, 0.14),
+        (rng.uniform(-0.2, 0.2), rng.uniform(-0.2, 0.2), rng.uniform(0, math.pi)),
+    )
+
+    # 8 asymmetric burning wood-gap pockets at staggered heights & radii (never a circular ring)
+    for i in range(8):
+        ang = (i / 8.0) * math.pi * 2.0 + rng.uniform(-0.40, 0.40)
+        radial = fire_r * rng.uniform(0.18, 0.52)
+        ox = radial * math.cos(ang)
+        oy = radial * math.sin(ang)
+        oz = rng.uniform(0.10, 0.34)
+        _add_pocket(
+            (ox, oy, oz),
+            (
+                fire_r * rng.uniform(0.16, 0.30),
+                fire_r * rng.uniform(0.10, 0.20),
+                rng.uniform(0.08, 0.16),
+            ),
+            (rng.uniform(-0.4, 0.4), rng.uniform(-0.4, 0.4), ang + rng.uniform(-0.5, 0.5)),
+        )
+
+    mesh = bpy.data.meshes.new(name)
+    bm.to_mesh(mesh)
+    bm.free()
+    obj = bpy.data.objects.new(name, mesh)
+    obj.location = (fx, fy, 0.0)
+    obj.hide_render = True
+    scene.collection.objects.link(obj)
+    return obj
 
 
 def apply_sunny_daylight_world(

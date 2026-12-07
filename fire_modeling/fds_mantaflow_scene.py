@@ -400,6 +400,7 @@ def main(job_path: str):
     from fire_modeling.realistic_testpad import (
         apply_experimental_pad_ground,
         apply_sunny_daylight_world,
+        build_bonfire_inner_emitter,
         build_realistic_bonfire_pit,
         enhance_untextured_props,
         fit_ground_to_camera,
@@ -708,12 +709,12 @@ def main(job_path: str):
     settings.adapt_threshold = 0.002
     settings.use_noise = True
     settings.noise_scale = 2
-    settings.noise_strength = 0.85
-    settings.vorticity = 0.5
-    settings.flame_vorticity = 1.25
+    settings.noise_strength = 1.15 if experimental_pad else 0.85
+    settings.vorticity = 0.85 if experimental_pad else 0.5
+    settings.flame_vorticity = 1.95 if experimental_pad else 1.25
     settings.alpha = -0.001
-    settings.beta = 2.8
-    settings.burning_rate = 0.45
+    settings.beta = 3.3 if experimental_pad else 2.8
+    settings.burning_rate = 0.52 if experimental_pad else 0.45
     settings.flame_ignition = 1.2
     settings.flame_max_temp = 3.2
     settings.flame_smoke = float(bake_mapping["flame_smoke"])
@@ -775,6 +776,17 @@ def main(job_path: str):
                         "fuels": [f["name"] for f in matched_fuels],
                     }
                 )
+        if flow_obj is None and experimental_pad and idx == 0:
+            flow_obj = build_bonfire_inner_emitter(
+                bpy,
+                scene,
+                (x, y),
+                tuple(float(v) for v in c.get("fire_size_m", [0.8, 0.8])),
+                name=f"fds_bonfire_core_{idx}",
+                seed=int(job["seed"]),
+            )
+            ember_emitters.append(em)
+            emitter_modes.append({"index": idx, "mode": "bonfire_inner_core", "fuels": ["woodpile"]})
         if flow_obj is None:
             fp = em.get("footprint_xy") or [
                 float(em["radius_m"]) * 2.0,
@@ -799,7 +811,17 @@ def main(job_path: str):
         fs.flow_type = "BOTH"
         fs.flow_behavior = "INFLOW"
         fs.density = 0.0
-        fs.surface_distance = 0.75 if is_surface_emitter else 0.5
+        is_bonfire_core = experimental_pad and idx == 0 and not is_surface_emitter
+        fs.surface_distance = 0.55 if is_bonfire_core else (0.75 if is_surface_emitter else 0.5)
+        if is_bonfire_core:
+            flow_tex = bpy.data.textures.new(f"bonfire_flow_tex_{idx}", type="CLOUDS")
+            flow_tex.noise_scale = 0.28
+            flow_tex.noise_depth = 3
+            fs.use_texture = True
+            fs.noise_texture = flow_tex
+            fs.texture_map_type = "AUTO"
+            fs.texture_size = 0.55
+            fs.texture_offset = 0.0
         if hasattr(fs, "volume_density"):
             fs.volume_density = 0.0
         fs.smoke_color = smoke_rgb
@@ -809,7 +831,7 @@ def main(job_path: str):
             float(mapping["wind_vector_m_s"][1]) * 0.25,
             float(em["velocity_z"]) * (0.75 if is_surface_emitter else 1.0),
         )
-        base_fuel = float(em["fuel_amount"])
+        base_fuel = float(em["fuel_amount"]) * (1.85 if is_bonfire_core else 1.0)
         base_temp = float(em["temperature"])
         em_keyframes = em.get("keyframes") or default_keyframes
         active_frames = []
@@ -881,7 +903,7 @@ def main(job_path: str):
     bake_sig = hashlib.sha256(
         json.dumps(
             {
-                "version": "v4_fuel_surface",
+                "version": "v6_bonfire_core" if experimental_pad else "v4_fuel_surface",
                 "case": case_digest,
                 "weather": job["weather"],
                 "resolution": resolution,

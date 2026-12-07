@@ -236,8 +236,8 @@ TEMPLATES["uav-testpad-fire"] = {
     "scenario": "工业区火灾",
     "domain": [10, 10, 6.4],
     "origin": [5.0, 5.0, 0.2],
-    "hrr": 260,
-    "fire": [0.8, 0.8],
+    "hrr": 520,
+    "fire": [1.2, 1.2],
     "wind": 0.4,
     "fuel": "木材",
     "cell_size_m": 0.2,
@@ -250,8 +250,8 @@ TEMPLATES["uav-testpad-fire"] = {
     ],
     "viewpoints": ["俯视", "侧视"],
     "cameras": {
-        "俯视": {"location": [8.6, 1.4, 5.95], "target": [5.0, 5.0, 0.45], "focal_mm": 24},
-        "侧视": {"location": [8.6, 1.4, 5.95], "target": [5.0, 5.0, 0.45], "focal_mm": 24},
+        "俯视": {"location": [8.6, 1.4, 5.95], "target": [5.0, 5.0, 0.65], "focal_mm": 28},
+        "侧视": {"location": [8.6, 1.4, 5.95], "target": [5.0, 5.0, 0.65], "focal_mm": 28},
     },
     "lights": [
         {
