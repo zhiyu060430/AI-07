@@ -397,6 +397,15 @@ def main(job_path: str):
 
     from fire_modeling.blender_adapter import configure_cycles
     from fire_modeling.fds_features import map_fds_to_mantaflow
+    from fire_modeling.realistic_testpad import (
+        apply_experimental_pad_ground,
+        apply_sunny_daylight_world,
+        build_realistic_bonfire_pit,
+        enhance_untextured_props,
+        fit_ground_to_camera,
+        is_experimental_pad,
+        uses_sunny_daylight,
+    )
     from fire_modeling.synthesis_contracts import BASELINE, RenderProfile
     from fire_modeling.volume import load_frame_features
 
@@ -521,10 +530,15 @@ def main(job_path: str):
             _add_fluid_collider(obj)
         return obj
 
+    experimental_pad = is_experimental_pad(c, profile)
+    sunny_daylight = uses_sunny_daylight(c, profile)
+
     camera_distance = float(profile.get("camera_distance_scale", 1.0))
     ground_scale = 1.0 if camera_distance == 1.0 else 4.0 * camera_distance
     ground_material = profile.get("ground_surface")
     if ground_material and not profile.get("camera_focal_mm"):
+        ground_scale = max(8.0, ground_scale)
+    if experimental_pad:
         ground_scale = max(8.0, ground_scale)
     floor = make_box(
         "floor",
@@ -533,7 +547,23 @@ def main(job_path: str):
         floor_mat,
         True,
     )
-    if ground_material:
+    if experimental_pad:
+        apply_experimental_pad_ground(
+            bpy,
+            floor,
+            (x, y),
+            tuple(float(v) for v in c.get("fire_size_m", [0.8, 0.8])),
+            weather=job["weather"],
+        )
+        build_realistic_bonfire_pit(
+            bpy,
+            scene,
+            (x, y),
+            tuple(float(v) for v in c.get("fire_size_m", [0.8, 0.8])),
+            positive=bool(job["positive"]),
+            seed=int(job["seed"]),
+        )
+    elif ground_material:
         terrain = floor_mat.copy()
         terrain.name = ground_material
         tn = terrain.node_tree.nodes
@@ -652,6 +682,8 @@ def main(job_path: str):
         make_box("back_wall", (lx / 2, ly + 0.06, lz / 2), (lx, 0.1, lz), wall_mat, True)
 
     _apply_weather_surface(job["weather"], surfaces, snow_objects)
+    if experimental_pad and fuel_objects:
+        enhance_untextured_props(bpy, fuel_objects)
 
     # Mantaflow gas domain + FDS-driven spatio-temporal emitters + wind field (case-level bake).
     all_case_frames = (case_features or {}).get("frames") or [frame_feature]
@@ -966,6 +998,8 @@ def main(job_path: str):
     camera.data.shift_x = float(profile.get("camera_shift_x", 0.0))
     camera.data.clip_end = max(camera.data.clip_end, max(lx, ly, lz) * 4.0)
     scene.camera = camera
+    if experimental_pad:
+        fit_ground_to_camera(scene, camera, floor, lx, ly)
 
     # Lights (attenuated by FDS smoke dimming).
     bpy.ops.object.light_add(type="AREA", location=(lx / 2, ly / 2, lz - 0.15))
@@ -973,7 +1007,7 @@ def main(job_path: str):
     fill.data.energy = 320.0 * dimming
     fill.data.size = 3.0
     presentation_fill = not resolved or not any(item.get("enabled", True) for item in custom_lights)
-    fill.hide_render = not presentation_fill
+    fill.hide_render = (not presentation_fill) or sunny_daylight
     if resolved:
         for item in custom_lights:
             bpy.ops.object.light_add(
@@ -991,6 +1025,22 @@ def main(job_path: str):
         sun.rotation_euler = (0.65, 0.2, 0.85)
         sun.data.energy = 2.0 * dimming
         sun.data.color = (1.0, 0.96, 0.9)
+
+    if sunny_daylight and not indoor:
+        if not any(o.type == "LIGHT" and o.data.type == "SUN" and not o.hide_render for o in scene.objects):
+            bpy.ops.object.light_add(type="SUN", location=(x, y, lz))
+            sun = bpy.context.object
+            sun.rotation_euler = (0.66, 0.14, 0.85)
+            sun.data.energy = 4.2 * dimming
+            sun.data.color = (1.0, 0.96, 0.91)
+        background, _ = apply_sunny_daylight_world(
+            bpy,
+            scene,
+            weather=job["weather"],
+            dimming=dimming,
+            fire_xy=(x, y) if experimental_pad else None,
+            positive=bool(job["positive"]),
+        )
 
     fog_box = None
     if job["weather"] == "fog":

@@ -129,6 +129,7 @@ def render_plan(root, plan, renderer=None):
             "camera_focal_mm",
             "camera_shift_x",
             "ground_surface",
+            "lighting_preset",
         )
         if key in first_profile
     }

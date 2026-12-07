@@ -1,6 +1,7 @@
 """Local research workbench API. Heavy algorithms run in an outbound host worker."""
 
 from contextlib import asynccontextmanager
+import asyncio
 import hashlib
 import hmac
 import math
@@ -56,8 +57,12 @@ from .services import (
 from .integrations import (
     dvc_publish,
     review_lock,
+    delete_label_project,
     label_config,
+    lock_label_run,
     label_sync,
+    label_sync_lock,
+    sync_pending_label_runs,
     label_pull,
     label_credentials,
     label_public_url,
@@ -104,7 +109,19 @@ def require_login_enabled() -> bool:
 @asynccontextmanager
 async def lifespan(app):
     initialize()
-    yield
+    stop_label_sync = threading.Event()
+    label_sync_thread = threading.Thread(
+        target=sync_pending_label_runs,
+        args=(Session, stop_label_sync),
+        name="label-studio-sync",
+        daemon=True,
+    )
+    label_sync_thread.start()
+    try:
+        yield
+    finally:
+        stop_label_sync.set()
+        await asyncio.to_thread(label_sync_thread.join, 2)
 
 
 app = FastAPI(title="AI-07 火焰数据工作台", version="0.2.0", lifespan=lifespan)
@@ -672,7 +689,16 @@ def inspect(id: str, user=Depends(current_user), db=Depends(db_session)):
 
 @app.delete("/api/runs/{id}")
 def delete_run(id: str, user=Depends(current_user), db=Depends(db_session)):
-    run = scoped(db, Run, id, user, True, BUILDERS)
+    with label_sync_lock, review_lock:
+        scoped(db, Run, id, user, True, BUILDERS)
+        run = lock_label_run(db, id)
+        if run is None:
+            raise HTTPException(404, "记录不存在")
+        return _delete_run(db, run, user)
+
+
+def _delete_run(db, run, user):
+    id = run.id
     project = run.project_id
     active_jobs = db.scalars(
         select(Job).where(Job.project_id == project, Job.status.in_(("queued", "running")))
@@ -694,12 +720,10 @@ def delete_run(id: str, user=Depends(current_user), db=Depends(db_session)):
             raise HTTPException(
                 409, f"该批次已被已冻结真实参照「{ref.name}」引用，请先解除参照后再删"
             )
-    link = db.get(Link, run.id)
-    if link:
-        db.delete(link)
     run_name = run.name
     target = root_for(run).resolve()
     artifacts_root = (ROOT / "artifacts").resolve()
+    delete_label_project(db, run)
     db.delete(run)
     audit(db, project, user.username, "删除数据批次", run=id, name=run_name)
     db.commit()
@@ -719,7 +743,11 @@ def label_studio_status(id: str, user=Depends(current_user), db=Depends(db_sessi
 def label_studio(id: str, action: str, user=Depends(current_user), db=Depends(db_session)):
     run = scoped(db, Run, id, user, True, REVIEWERS)
     if action == "sync":
-        result = label_sync(db, run)
+        with label_sync_lock:
+            result = label_sync(db, run)
+            audit(db, run.project_id, user.username, "Label Studio " + action)
+            db.commit()
+        return result
     elif action == "push":
         from .label_bridge import push
 

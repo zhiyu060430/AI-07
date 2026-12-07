@@ -1,21 +1,34 @@
 """Restricted third-party adapters; secrets never enter browser responses."""
 
+import logging
 import os
 import re
 import shutil
 import subprocess
 import sys
 import threading
-from urllib.parse import urlsplit, urlunsplit
+import uuid
+from urllib.parse import quote, urlsplit, urlunsplit
 import zipfile
 import httpx
-from fire_modeling.dataset import publish, export_version, label_studio_tasks, import_label_studio
-from fire_modeling.io import read_json, sha256
-from .db import ROOT, STATE, Setting, Link
+from sqlalchemy import select
+from fire_modeling.dataset import (
+    publish, export_version, label_studio_tasks, import_label_studio, ready_manifest,
+)
+from fire_modeling.io import read_json, resolve_artifact, sha256
+from .db import ROOT, STATE, Setting, Link, Run
 from .services import root_for
 
 publish_lock = threading.RLock()
 review_lock = threading.RLock()
+label_sync_lock = threading.Lock()
+logger = logging.getLogger(__name__)
+
+
+class LabelStudioError(RuntimeError):
+    def __init__(self, status, message):
+        super().__init__(message)
+        self.status = status
 
 
 def run_command(argv, cwd, timeout=180):
@@ -134,23 +147,28 @@ def label_request(config, method, path, **kwargs):
     if not config.get("token"):
         raise ValueError("请在工程设置中配置Label Studio服务令牌")
     # Fixed API paths only; no arbitrary URL supplied by labeling payloads.
-    response = httpx.request(
-        method,
-        config["url"].rstrip("/") + "/api/" + path,
-        headers={"Authorization": config.get("auth_type", "Token") + " " + config["token"]},
-        timeout=30,
-        follow_redirects=False,
-        **kwargs,
-    )
-    if response.status_code >= 400:
-        raise RuntimeError(f"Label Studio返回HTTP {response.status_code}；请检查服务令牌与项目权限")
+    try:
+        response = httpx.request(
+            method,
+            config["url"].rstrip("/") + "/api/" + path,
+            headers={"Authorization": config.get("auth_type", "Token") + " " + config["token"]},
+            timeout=30,
+            follow_redirects=False,
+            **kwargs,
+        )
+    except httpx.RequestError as exc:
+        raise LabelStudioError(None, "无法连接 Label Studio，请稍后重试") from exc
+    if not response.is_success:
+        raise LabelStudioError(
+            response.status_code, f"Label Studio {method} {path} 返回 HTTP {response.status_code}"
+        )
     return response.json() if response.content else {}
 
 
-def label_storage(config, run, project_id):
+def label_storage(config, images, project_id):
     # LS requires a project-owned storage record before serving local images.
     # Grant only this batch's image directory; never the shared artifacts root.
-    relative = (root_for(run) / "images").relative_to(ROOT / "artifacts").as_posix()
+    relative = images.relative_to(ROOT / "artifacts").as_posix()
     path = "/data/artifacts/" + relative
     storages = label_request(config, "GET", f"storages/localfiles/?project={project_id}")
     if isinstance(storages, dict):
@@ -166,46 +184,197 @@ def label_storage(config, run, project_id):
                 "path": path,
                 "use_blob_urls": True,
                 "recursive_scan": False,
-                "regex_filter": ".*\\.png$",
+                "regex_filter": r"(?i).*\.(png|jpe?g|webp|bmp|gif|tiff?)$",
             },
         )
 
 
+def lock_label_run(db, run_id):
+    return db.scalar(select(Run).where(Run.id == run_id).with_for_update())
+
+
+def _label_marker(run):
+    return f"AI07 batch {run.project_id}/{run.id}"
+
+
+def _find_label_project(config, run):
+    page = 1
+    while True:
+        listing = label_request(
+            config, "GET", "projects", params={"page": page, "page_size": 100}
+        )
+        for project in listing["results"]:
+            if project.get("description") == _label_marker(run):
+                return project
+        if not listing.get("next"):
+            return None
+        page += 1
+
+
+def _stage_label_image(source, target):
+    if target.is_file():
+        if source.samefile(target):
+            return
+        original, staged = source.stat(), target.stat()
+        if (original.st_size, original.st_mtime_ns) == (staged.st_size, staged.st_mtime_ns):
+            return
+    target.parent.mkdir(parents=True, exist_ok=True)
+    temporary = target.with_name(f".{uuid.uuid4().hex}.tmp")
+    try:
+        try:
+            os.link(source, temporary)
+        except OSError:
+            shutil.copy2(source, temporary)
+        os.replace(temporary, target)
+    finally:
+        temporary.unlink(missing_ok=True)
+
+
+def _label_tasks(run):
+    root = root_for(run)
+    samples = ready_manifest(root)["samples"]
+    tasks = label_studio_tasks(root, "http://unused.invalid")
+    if not samples or len({sample["sample_id"] for sample in samples}) != len(samples):
+        raise ValueError("批次没有可同步样本，或样本 ID 重复")
+    sources = [resolve_artifact(root, sample["image"]) for sample in samples]
+    if not all(source.is_file() for source in sources):
+        raise ValueError("批次清单中的图片文件缺失")
+    images = root / "images"
+    if not all(source.is_relative_to(images) for source in sources):
+        images = resolve_artifact(root, ".label-studio-images")
+        for source in sources:
+            target = resolve_artifact(images, source.relative_to(root).as_posix())
+            _stage_label_image(source, target)
+        sources = [images / source.relative_to(root) for source in sources]
+    for task, sample, source in zip(tasks, samples, sources, strict=True):
+        if task["data"]["sample_id"] != sample["sample_id"]:
+            raise ValueError("批次清单在同步期间发生变化，请重试")
+        relative = source.relative_to(ROOT / "artifacts").as_posix()
+        task["data"]["image"] = "/data/local-files/?d=" + quote(relative)
+    return images, tasks
+
+
+def _linked_label_project(config, link):
+    if not link:
+        return None
+    server = link.value.get("server")
+    if server and server != config["url"].rstrip("/"):
+        raise RuntimeError("该批次关联到其他 Label Studio 服务，请恢复原服务配置后重试")
+    try:
+        return label_request(config, "GET", f"projects/{link.value['project_id']}")
+    except LabelStudioError as exc:
+        if exc.status != 404:
+            raise
+        return None
+
+
 def label_sync(db, run):
+    # Callers hold label_sync_lock through commit for the local SQLite backend.
+    run = lock_label_run(db, run.id)
+    if not run:
+        raise ValueError("批次已删除")
     config = label_config(db)
+    if not config.get("token"):
+        raise ValueError("请在工程设置中配置Label Studio服务令牌")
+    images, tasks = _label_tasks(run)
     link = db.get(Link, run.id)
-    if link:
-        label_storage(config, run, link.value["project_id"])
-        return {
-            **link.value,
-            "url": os.getenv("AI07_LABEL_STUDIO_PUBLIC_URL", config["url"]).rstrip("/")
-            + f"/projects/{link.value['project_id']}/data",
-        }
-    project = label_request(
-        config,
-        "POST",
-        "projects/",
-        json={
-            "title": "AI07 · " + run.name,
-            "label_config": (ROOT / "configs/label_studio.xml").read_text(encoding="utf-8"),
-        },
+    linked_project = _linked_label_project(config, link)
+    project = linked_project or _find_label_project(config, run)
+    if not project:
+        project = label_request(
+            config,
+            "POST",
+            "projects/",
+            json={
+                "title": "AI07 · " + run.name,
+                "description": _label_marker(run),
+                "label_config": (ROOT / "configs/label_studio.xml").read_text(encoding="utf-8"),
+            },
+        )
+    project_id = project["id"]
+    label_storage(config, images, project_id)
+    remote_tasks = label_request(
+        config, "GET", f"projects/{project_id}/export?exportType=JSON&download_all_tasks=true"
     )
-    label_storage(config, run, project["id"])
-    tasks = label_studio_tasks(root_for(run), "http://unused.invalid")
-    for task, sample in zip(tasks, read_json(root_for(run) / "manifest.json")["samples"]):
-        # LS and platform mount the exact same artifacts, no public image URLs needed.
-        relative = (root_for(run) / sample["image"]).relative_to(ROOT / "artifacts").as_posix()
-        task["data"]["image"] = "/data/local-files/?d=" + relative
-    result = label_request(config, "POST", f"projects/{project['id']}/import", json=tasks)
-    public_url = os.getenv("AI07_LABEL_STUDIO_PUBLIC_URL", config["url"])
+    by_sample = {task["data"].get("sample_id"): task for task in remote_tasks}
+    missing = []
+    for task in tasks:
+        data = task["data"]
+        remote = by_sample.get(data["sample_id"])
+        if remote is None:
+            missing.append(task)
+        elif remote["data"].get("image") != data["image"]:
+            label_request(
+                config, "PATCH", f"tasks/{remote['id']}/", json={"data": {**remote["data"], **data}}
+            )
+    for offset in range(0, len(missing), 250):
+        chunk = missing[offset : offset + 250]
+        result = label_request(config, "POST", f"projects/{project_id}/import", json=chunk)
+        if result.get("task_count") != len(chunk):
+            raise RuntimeError("Label Studio 导入任务数不符，请重试同步")
     value = {
-        "project_id": project["id"],
+        **(link.value if linked_project else {}),
+        "project_id": project_id,
+        "server": config["url"].rstrip("/"),
         "task_count": len(tasks),
-        "url": public_url.rstrip("/") + f"/projects/{project['id']}/data",
-        "import_result": result,
+        "url": label_public_url(db) + f"/projects/{project_id}/data",
     }
-    db.add(Link(run_id=run.id, value=value))
+    if link:
+        link.value = value
+    else:
+        db.add(Link(run_id=run.id, value=value))
     return value
+
+
+def delete_label_project(db, run):
+    link = db.get(Link, run.id)
+    config = label_config(db)
+    if not link and not config.get("token"):
+        return
+    project = _linked_label_project(config, link) or _find_label_project(config, run)
+    if project:
+        try:
+            label_request(config, "DELETE", f"projects/{project['id']}")
+        except LabelStudioError as exc:
+            if exc.status != 404:
+                raise
+    if link:
+        db.delete(link)
+
+
+def sync_pending_label_runs(session_factory, stop):
+    while not stop.is_set():
+        try:
+            with session_factory() as db:
+                config = label_config(db)
+                pending = (
+                    db.execute(
+                        select(Run.id, Link.value)
+                        .outerjoin(Link, Link.run_id == Run.id)
+                        .where(Link.value["server"].as_string().is_(None))
+                        .order_by(Run.created)
+                    ).all()
+                    if config.get("token")
+                    else []
+                )
+            for run_id, _ in pending:
+                if stop.is_set():
+                    return
+                try:
+                    with label_sync_lock, session_factory.begin() as db:
+                        run = lock_label_run(db, run_id)
+                        link = db.get(Link, run_id) if run else None
+                        if run and not (link and link.value.get("server")):
+                            label_sync(db, run)
+                except LabelStudioError as exc:
+                    logger.warning("Label Studio sync deferred for %s: %s", run_id, exc)
+                    if exc.status in {None, 401, 403, 429, 502, 503, 504}:
+                        break
+                except (OSError, RuntimeError, ValueError) as exc:
+                    logger.warning("Label Studio sync deferred for %s: %s", run_id, exc)
+        except Exception:
+            logger.exception("Could not check for pending Label Studio batches")
+        stop.wait(30)
 
 
 def label_pull(db, run, reviewer):

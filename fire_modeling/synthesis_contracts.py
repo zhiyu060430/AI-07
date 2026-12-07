@@ -27,6 +27,7 @@ class RenderProfile:
     camera_focal_mm: float | None = None
     camera_shift_x: float = 0
     ground_surface: str | None = None
+    lighting_preset: str | None = None
     flame_detail: float = 0
     visual_backend: str = "fds_mantaflow"
     mantaflow_resolution: int = 96
@@ -45,6 +46,8 @@ class RenderProfile:
             del data["camera_shift_x"]
         if self.ground_surface is None:
             del data["ground_surface"]
+        if self.lighting_preset is None:
+            del data["lighting_preset"]
         if self.flame_detail == 0:
             del data["flame_detail"]
         if self.visual_backend == "fds_mantaflow":
@@ -79,8 +82,15 @@ class RenderProfile:
             raise ValueError("无人机焦距需在24至60毫米之间")
         if type(p.camera_shift_x) not in (int, float) or not -0.3 <= p.camera_shift_x <= 0.3:
             raise ValueError("无人机镜头横向偏移必须在 ±0.3 以内")
-        if p.ground_surface not in (None, "grass_and_soil", "weathered_pavement"):
+        if p.ground_surface not in (
+            None,
+            "grass_and_soil",
+            "weathered_pavement",
+            "experimental_pad",
+        ):
             raise ValueError("未知地表材质")
+        if p.lighting_preset not in (None, "sunny_daylight"):
+            raise ValueError("未知光照预设")
         if not isinstance(p.name, str) or not 1 <= len(p.name) <= 80:
             raise ValueError("渲染配置名称不合法")
         if not isinstance(p.color_mode, str) or p.color_mode not in {"blackbody", "reaction_ramp"}:

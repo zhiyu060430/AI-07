@@ -49,6 +49,7 @@ def piece(asset, x, y, z, size=None, fuel="木材"):
 
 
 WIDE_SMALL_FLAME_SCENE = "tpl_forest_wide_small_flame"
+UAV_TESTPAD_SCENE = "tpl_uav_testpad_fire"
 
 TEMPLATES = {
     "furnished-room": {
@@ -230,6 +231,45 @@ TEMPLATES["forest-wide-small-flame"] = {
         {**piece("Bush_1", 3.7, 3.2, 0.62085, [1.3284, 1.69, 1.2417], "植被"), "name": "灌木 11"},
     ],
 }
+TEMPLATES["uav-testpad-fire"] = {
+    "name": "无人机俯拍 · 实验场写实明火",
+    "scenario": "工业区火灾",
+    "domain": [10, 10, 6.4],
+    "origin": [5.0, 5.0, 0.2],
+    "hrr": 260,
+    "fire": [0.8, 0.8],
+    "wind": 0.4,
+    "fuel": "木材",
+    "cell_size_m": 0.2,
+    "description": "面向 FID 对齐的无人机斜俯拍硬化实验场地：水泥/沥青写实地表、中央炭化木柴火堆、晴天物理日光与少量外围 Poly Haven 写实道具（无低模资产）。",
+    "structures": [],
+    "placements": [
+        {**piece("Barrel_01", 1.9, 7.8, 0.44), "yaw": 0.35},
+        {**piece("barrel_03", 2.8, 8.2, 0.4653), "yaw": 0.85},
+        {**piece("wooden_crate_02", 8.1, 7.6, 0.232), "yaw": 0.42},
+    ],
+    "viewpoints": ["俯视", "侧视"],
+    "cameras": {
+        "俯视": {"location": [8.6, 1.4, 5.95], "target": [5.0, 5.0, 0.45], "focal_mm": 24},
+        "侧视": {"location": [8.6, 1.4, 5.95], "target": [5.0, 5.0, 0.45], "focal_mm": 24},
+    },
+    "lights": [
+        {
+            "id": "uav-sun",
+            "name": "晴天日光",
+            "type": "SUN",
+            "color": [1.0, 0.96, 0.91],
+            "energy": 4.2,
+            "size": 0.02,
+            "size_y": 0.02,
+            "spot_size": 0.7854,
+            "spot_blend": 0.15,
+            "location": [5.0, 5.0, 6.0],
+            "rotation": [0.66, 0.14, 0.85],
+            "enabled": True,
+        }
+    ],
+}
 
 
 def build_template(id):
@@ -237,6 +277,18 @@ def build_template(id):
         raise ValueError("未知场景模板")
     t = copy.deepcopy(TEMPLATES[id])
     x, y, z = t["origin"]
+    default_side = t.get(
+        "camera",
+        {
+            "location": (
+                [5.5, 3, 1.6]
+                if id == "warehouse"
+                else [min(t["domain"][0] - 0.5, x + 2.8), max(0.5, y - 1.7), 1.6]
+            ),
+            "target": [x, y, 1.1],
+            "focal_mm": 32,
+        },
+    )
     raw = {
         "scenario": t["scenario"],
         "revision": 1,
@@ -245,21 +297,9 @@ def build_template(id):
         "origin_fuel": t.get("fuel", "木材"),
         "structures": t["structures"],
         "placements": t["placements"],
-        "viewpoints": ["侧视"],
-        "cameras": {
-            "侧视": t.get(
-                "camera",
-                {
-                    "location": (
-                        [5.5, 3, 1.6]
-                        if id == "warehouse"
-                        else [min(t["domain"][0] - 0.5, x + 2.8), max(0.5, y - 1.7), 1.6]
-                    ),
-                    "target": [x, y, 1.1],
-                    "focal_mm": 32,
-                },
-            )
-        },
+        "viewpoints": t.get("viewpoints", ["侧视"]),
+        "cameras": t.get("cameras", {"侧视": default_side}),
+        **({"lights": t["lights"]} if "lights" in t else {}),
     }
     base = {
         "scene_id": "tpl_" + id.replace("-", "_"),

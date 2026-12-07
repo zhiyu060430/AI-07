@@ -31,7 +31,7 @@ def status(db, run):
 
 def push(db, run):
     """Explicit repair also retries a saved review after LS was unavailable."""
-    with ls.review_lock:
+    with ls.label_sync_lock, ls.review_lock:
         ls.label_sync(db, run)
         db.commit()
         link = db.get(Link, run.id)

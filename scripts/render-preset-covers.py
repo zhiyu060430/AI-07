@@ -36,6 +36,7 @@ GROUND_SURFACE_BY_SLUG = {
     "industrial": "weathered_pavement",
     "industrial-yard": "weathered_pavement",
     "outdoor-paved-fire": "weathered_pavement",
+    "uav-testpad-fire": "experimental_pad",
 }
 
 # Overview framing for presets that don't define a custom camera, so covers show
@@ -153,12 +154,15 @@ def render_one(
     work_dir.mkdir(parents=True, exist_ok=True)
 
     volume_path = write_synthetic_features(work_dir / "volume", cfg)
+    ground_surface = GROUND_SURFACE_BY_SLUG.get(slug)
     profile = {
         "name": "preset-cover",
         "exposure": 0.6,
         "mantaflow_resolution": mantaflow_resolution,
-        **({"ground_surface": GROUND_SURFACE_BY_SLUG[slug]} if slug in GROUND_SURFACE_BY_SLUG else {}),
+        **({"ground_surface": ground_surface} if ground_surface else {}),
+        **({"lighting_preset": "sunny_daylight"} if ground_surface == "experimental_pad" else {}),
     }
+    viewpoints = (cfg.get("editor_scene") or {}).get("viewpoints") or ["侧视"]
     job_path = work_dir / "job.json"
     write_json(
         job_path,
@@ -171,7 +175,7 @@ def render_one(
             "positive": True,
             "output": str(work_dir.resolve()),
             "volume": str(volume_path.resolve()),
-            "viewpoint": "侧视",
+            "viewpoint": viewpoints[0],
             "profile": profile,
             "controls": False,
         },

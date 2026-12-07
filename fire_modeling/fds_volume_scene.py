@@ -85,6 +85,14 @@ def main(job_path):
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
     job = json.loads(Path(job_path).read_text(encoding="utf-8"))
+    from fire_modeling.realistic_testpad import (
+        apply_experimental_pad_ground,
+        apply_sunny_daylight_world,
+        build_realistic_bonfire_pit,
+        fit_ground_to_camera,
+        is_experimental_pad,
+        uses_sunny_daylight,
+    )
     from fire_modeling.synthesis_contracts import RenderProfile, BASELINE
 
     profile = RenderProfile.parse(job.get("profile") or BASELINE).to_dict()
@@ -224,14 +232,23 @@ def main(job_path):
     lx, ly, lz = c["room_size_m"]
     x, y = c["fire_center_m"]
     fw, fd = c["fire_size_m"]
+    experimental_pad = is_experimental_pad(c, profile)
+    sunny_daylight = uses_sunny_daylight(c, profile)
     camera_distance = profile.get("camera_distance_scale", 1)
     ground_scale = 1 if camera_distance == 1 else 4 * camera_distance
     ground_material = profile.get("ground_surface")
     if ground_material and not profile.get("camera_focal_mm"):
         # Keep the edge of the finite FDS floor outside outdoor ground-level shots.
         ground_scale = max(8, ground_scale)
+    if experimental_pad:
+        ground_scale = max(8, ground_scale)
     floor = cube("floor", (lx / 2, ly / 2, -0.06), (ground_scale * lx, ground_scale * ly, 0.1))
-    if ground_material:
+    if experimental_pad:
+        apply_experimental_pad_ground(bpy, floor, (x, y), (fw, fd), weather=job["weather"])
+        build_realistic_bonfire_pit(
+            bpy, scene, (x, y), (fw, fd), positive=bool(job["positive"]), seed=int(job["seed"])
+        )
+    elif ground_material:
         terrain = surface.copy()
         terrain.name = ground_material
         nodes = terrain.node_tree.nodes
@@ -346,7 +363,9 @@ def main(job_path):
         cube("back_wall", (lx / 2, ly + 0.06, lz / 2), (lx, 0.1, lz))
         # Front and right cutaway are intentionally hidden from the observation camera.
     burner = cube("burner", (x, y, -0.01), (fw, fd, 0.03))
-    if ground_material and profile.get("flame_detail"):
+    if experimental_pad:
+        burner.hide_render = True
+    elif ground_material and profile.get("flame_detail"):
         burner.data.materials[0] = floor.data.materials[0]
     bpy.ops.object.volume_import(filepath=str(cache))
     volume = bpy.context.object
@@ -535,7 +554,9 @@ def main(job_path):
     )
     camera.data.shift_x = profile.get("camera_shift_x", 0)
     scene.camera = camera
-    if aerial_focal:
+    if experimental_pad:
+        fit_ground_to_camera(scene, camera, floor, lx, ly)
+    elif aerial_focal:
         rays = [
             camera.rotation_euler.to_matrix() @ corner
             for corner in camera.data.view_frame(scene=scene)
@@ -557,7 +578,7 @@ def main(job_path):
     light.data.energy = 450
     light.data.size = 3
     presentation_fill = not resolved or not any(item["enabled"] for item in custom_lights)
-    light.hide_render = not presentation_fill
+    light.hide_render = (not presentation_fill) or sunny_daylight
     if resolved:
         for item in custom_lights:
             bpy.ops.object.light_add(
@@ -569,6 +590,21 @@ def main(job_path):
             obj.hide_render = not item["enabled"]
             if item["type"] == "AREA":
                 obj.data.size = item["size"]
+    if sunny_daylight and c.get("scene_type") != "indoor":
+        if not any(o.type == "LIGHT" and o.data.type == "SUN" and not o.hide_render for o in scene.objects):
+            bpy.ops.object.light_add(type="SUN", location=(x, y, lz))
+            sun = bpy.context.object
+            sun.rotation_euler = (0.66, 0.14, 0.85)
+            sun.data.energy = 4.2
+            sun.data.color = (1.0, 0.96, 0.91)
+        background, _ = apply_sunny_daylight_world(
+            bpy,
+            scene,
+            weather=job["weather"],
+            dimming=1.0,
+            fire_xy=(x, y) if experimental_pad else None,
+            positive=bool(job["positive"]),
+        )
     if job["weather"] == "fog":
         # Presentation condition only: recorded separately from FDS boundary/weather.
         fog = cube("visual_fog", (lx / 2, ly / 2, lz / 2), (lx, ly, lz))

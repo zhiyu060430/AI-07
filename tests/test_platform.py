@@ -1048,10 +1048,15 @@ def test_label_storage_is_batch_scoped_and_cached_sync_repairs_permissions(clien
 
     requests = []
     storages = []
+    tasks = []
 
     def request(config, method, path, **kwargs):
         requests.append((method, path, kwargs))
-        if method == "GET":
+        if path == "projects/11":
+            return {"id": 11}
+        if path.startswith("projects/11/export"):
+            return tasks
+        if path == "storages/localfiles/?project=11":
             return storages
         if path == "storages/localfiles/":
             storages.append({**kwargs["json"], "id": 7})
@@ -1060,8 +1065,11 @@ def test_label_storage_is_batch_scoped_and_cached_sync_repairs_permissions(clien
 
     monkeypatch.setattr(integrations, "label_request", request)
     monkeypatch.setenv("AI07_LABEL_STUDIO_PUBLIC_URL", "http://localhost:8082")
+    monkeypatch.setenv("AI07_LABEL_STUDIO_TOKEN", "test-token")
     with client.factory.begin() as db:
         run = db.scalars(select(Run)).first()
+        _, candidates = integrations._label_tasks(run)
+        tasks.extend({"id": i, **task} for i, task in enumerate(candidates, 1))
         db.add(
             Link(
                 run_id=run.id,
@@ -1079,6 +1087,110 @@ def test_label_storage_is_batch_scoped_and_cached_sync_repairs_permissions(clien
         assert storages[0]["project"] == 11 and not storages[0]["recursive_scan"]
         integrations.label_sync(db, run)
         assert sum(method == "POST" for method, _, _ in requests) == 1
+
+
+def test_label_auto_sync_recovers_partial_nested_import_and_delete(client, monkeypatch):
+    from copy import deepcopy
+    from urllib.parse import unquote
+    from fire_modeling.io import write_json
+    from platform_api.db import Link
+
+    login(client)
+    sample_data = sample(client)
+    run_id = sample_data["run_id"]
+    path = f"/api/runs/{run_id}"
+    with client.factory() as db:
+        root = integrations.root_for(db.get(Run, run_id))
+    manifest_path = root / "manifest.json"
+    manifest = integrations.read_json(manifest_path)
+    first = manifest["samples"][0]
+    original = root / first["image"]
+    frame = root / "camera-0/0000/frame #1.png"
+    frame.parent.mkdir(parents=True)
+    original.rename(frame)
+    first["image"] = frame.relative_to(root).as_posix()
+    write_json(manifest_path, manifest)
+
+    projects, storages, tasks = [], [], []
+    block_delete = True
+
+    def request(config, method, endpoint, **kwargs):
+        body = kwargs.get("json")
+        if (method, endpoint) == ("GET", "projects"):
+            return {"results": projects, "next": None}
+        if (method, endpoint) == ("POST", "projects/"):
+            projects.append({"id": 11, **body})
+            return projects[0]
+        if (method, endpoint) == ("GET", "projects/11"):
+            return projects[0]
+        if (method, endpoint) == ("DELETE", "projects/11"):
+            if block_delete:
+                raise integrations.LabelStudioError(503, "service unavailable")
+            projects.clear()
+            return {}
+        if endpoint.startswith("projects/11/export"):
+            return deepcopy(tasks)
+        if endpoint == "storages/localfiles/?project=11":
+            return storages
+        if endpoint == "storages/localfiles/":
+            storages.append(body)
+            return body
+        if endpoint == "projects/11/import":
+            if not tasks:
+                pending = body[0]
+                tasks.append(
+                    {
+                        **pending,
+                        "id": 1,
+                        "data": {**pending["data"], "image": "/stale"},
+                        "annotations": [{"id": 31, "result": []}],
+                    }
+                )
+                raise integrations.LabelStudioError(None, "connection lost after import")
+            tasks.extend({"id": i, **task} for i, task in enumerate(body, 2))
+            return {"task_count": len(body)}
+        if (method, endpoint) == ("PATCH", "tasks/1/"):
+            tasks[0].update(body)
+            return tasks[0]
+        raise AssertionError((method, endpoint))
+
+    class OnePass:
+        def __init__(self):
+            self.stopped = False
+
+        def is_set(self):
+            return self.stopped
+
+        def wait(self, seconds):
+            assert seconds == 30
+            self.stopped = True
+
+    monkeypatch.setattr(integrations, "label_request", request)
+    monkeypatch.setenv("AI07_LABEL_STUDIO_TOKEN", "test-token")
+    integrations.sync_pending_label_runs(client.factory, OnePass())
+    with client.factory() as db:
+        assert db.get(Link, run_id) is None
+    assert len(projects) == len(tasks) == 1
+
+    integrations.sync_pending_label_runs(client.factory, OnePass())
+    assert client.get(path + "/label-studio").json()["project_id"] == 11
+    assert client.post(path + "/label-studio/sync").status_code == 200
+    assert len(projects) == len(storages) == 1
+    assert len(tasks) == len({task["data"]["sample_id"] for task in tasks}) == 2
+    assert tasks[0]["annotations"] == [{"id": 31, "result": []}]
+    image = tasks[0]["data"]["image"]
+    assert "%23" in image and "/.label-studio-images/" in image
+    staged = client.test_root / "artifacts" / unquote(image.split("?d=", 1)[1])
+    assert staged.read_bytes() == frame.read_bytes()
+
+    assert client.delete(path).status_code == 409
+    assert client.get(path + "/label-studio").json()["connected"]
+    assert frame.is_file()
+    block_delete = False
+    assert client.delete(path).json()["deleted"]
+    assert not projects and not root.exists()
+    with client.factory() as db:
+        assert db.get(Link, run_id) is None
 
 
 def simulation_payload():
