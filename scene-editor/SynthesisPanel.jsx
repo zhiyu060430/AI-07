@@ -10,7 +10,7 @@ const fixedDefaults={soot_density_gain:800,hrrpuv_emission_gain:.0015,hrrpuv_cut
 const boxPercent=value=>value==null?'无候选框':(value*100).toFixed(2)+'%'
 export function SynthesisPanel({project,sceneId,selectedJob,onOpenRender,onSubmitted}){
  const prefix=`/api/projects/${encodeURIComponent(project)}`
- const [jobs,setJobs]=useState([]),[caps,setCaps]=useState({}),[sources,setSources]=useState([]),[weather,setWeather]=useState(['clear']),[views,setViews]=useState(['侧视']),[timeCount,setTimeCount]=useState(2),[mode,setMode]=useState(''),[variants,setVariants]=useState(1),[controlnet,setControlnet]=useState(false),[profile,setProfile]=useState('visible'),[exposure,setExposure]=useState(.5)
+ const [jobs,setJobs]=useState([]),[caps,setCaps]=useState({}),[sources,setSources]=useState([]),[weather,setWeather]=useState(['clear']),[views,setViews]=useState(['侧视']),[timeCount,setTimeCount]=useState(2),[profile,setProfile]=useState('visible'),[exposure,setExposure]=useState(.5)
  const [preview,setPreview]=useState(null),[result,setResult]=useState(null),[error,setError]=useState(''),[busy,setBusy]=useState(false),[filter,setFilter]=useState('all')
  const [focalScale,setFocalScale]=useState(1),[colorMode,setColorMode]=useState('reaction_ramp')
  const [optics,setOptics]=useState(fixedDefaults)
@@ -28,27 +28,16 @@ export function SynthesisPanel({project,sceneId,selectedJob,onOpenRender,onSubmi
  const guidedSources=physicalJobs.filter(j=>j.payload.scene_id===sceneId)
  const outdoorSources=physicalJobs.filter(j=>j.payload.config?.scene_type==='outdoor')
  const guidedJob=jobs.find(j=>j.id===selectedJob&&j.payload.plan?.guided_preview&&(j.payload.scene_id===sceneId||j.payload.plan.coverage))
- const canEnhance=result?.status==='succeeded'&&!result.framing_trial&&!result.guided_preview&&result.requested?.requested_augmented===0
- useEffect(()=>{setMode('')},[result?.id])
+ const canEnhance=result?.status==='succeeded'&&!result.framing_trial&&!result.guided_preview&&result.requested?.requested_augmented===0&&Boolean(result.run_id)
  const toggle=(values,set,value)=>set(values.includes(value)?values.filter(v=>v!==value):[...values,value])
  async function inspect(){setBusy(true);setError('');try{setPreview({key,data:await request(prefix+'/synthesis/preview','POST',JSON.parse(key))})}catch(e){setError(e.message)}finally{setBusy(false)}}
  async function start(){if(!matchingPreview)return;setBusy(true);setError('');try{const job=await request(prefix+'/synthesis','POST',{...JSON.parse(key),plan_hash:matchingPreview.plan_hash,idempotency_key:crypto.randomUUID(),name:'基础渲染'});setResult(null);onSubmitted(job)}catch(e){setError(e.message)}finally{setBusy(false)}}
- async function startEnhancement(event){
-  event.preventDefault()
-  if(!canEnhance||!mode||!caps.inpainting||busy)return
-  setBusy(true);setError('')
-  try{
-   const job=await request(prefix+'/synthesis/jobs/'+result.id+'/enhance','POST',
-    {mode,variants,controlnet:controlnet&&Boolean(caps.controlnet_depth),idempotency_key:crypto.randomUUID()})
-   setResult(null);onSubmitted(job)
-  }catch(e){setError(e.message)}finally{setBusy(false)}
- }
  function applySmallFire(){
   setFocalScale(.7);setProfile('visible');setExposure(.5);setColorMode('reaction_ramp')
  }
  function changeOptics(field,value){setOptics(current=>({...current,[field]:value}))}
  const rows=(result?.samples||[]).filter(s=>filter==='all'||(filter==='raw'?s.source!=='diffusion':s.source==='diffusion'))
- return <section className="synthesis-panel"><h3>合成训练数据</h3><p>先复用 FDS 场生成基础图。查看火焰与候选框后，可从结果发起单独的增强作业。</p>
+ return <section className="synthesis-panel"><h3>合成训练数据</h3><p>复用 FDS 物理场生成基础渲染图与候选框；基础渲染完成后，可在主平台「样本与标注」页进行 SD 扩散增强与审核。</p>
   {error&&<p role="alert" className="editor-error">{error}</p>}
   <GuidedSynthesis key={`${project}:${sceneId}`} prefix={prefix} targets={caps.guided_targets||[]} sources={guidedSources} outdoorSources={outdoorSources} selectedJob={selectedJob} resumeJob={guidedJob} request={request} onOpenRender={onOpenRender} onSubmitted={onSubmitted}/>
   <details><summary>高级合成设置</summary>
@@ -88,19 +77,8 @@ export function SynthesisPanel({project,sceneId,selectedJob,onOpenRender,onSubmi
    <select aria-label="结果类型" value={filter} onChange={e=>setFilter(e.target.value)}><option value="all">全部</option><option value="raw">原始渲染</option><option value="aug">生成增强</option></select>
    {rows.map(s=><details key={s.id}><summary>{s.scene||''} · {s.source==='diffusion'?(s.mode==='flame'?'火焰增强':'背景增强'):'原图'} · {names[s.weather]} · {s.viewpoint} · {s.time_s.toFixed(2)}s</summary><img loading="lazy" src={s.image} alt="合成结果"/>{s.parent_image&&<><p>增强前</p><img loading="lazy" src={s.parent_image} alt="增强父图"/></>}<p>最大候选框占画面 {boxPercent(s.candidate_box_fraction)}{s.effective_focal_mm!=null?' · 焦距 '+s.effective_focal_mm+' mm':''}</p>{s.coverage_band&&<p>{aerialBandNames[s.coverage_band]}{s.candidate_width_at_640!=null&&` · 实际 ${s.candidate_width_at_640.toFixed(1)} px`}{s.coverage_note&&` · ${s.coverage_note}`}</p>}<p>{s.quality?.auto_screen_pass?'候选通过，待人工审核':'需检查/筛除'}</p><a href={s.mask} target="_blank" rel="noreferrer">候选掩码</a> · <a href={s.depth} target="_blank" rel="noreferrer">深度图</a></details>)}
    {!!result.rejected?.length&&<details><summary>拒绝原因（{result.rejected.length}）</summary>{result.rejected.map(r=><p key={r.sample_id}>{r.reason}</p>)}</details>}
-   {canEnhance&&<details><summary>确认基础图后增强</summary>
-    <form onSubmit={startEnhancement}>
-     <label>增强方式<select value={mode} onChange={e=>setMode(e.target.value)} required>
-      <option value="">请选择</option><option value="background">背景增强 · 保留火焰原像素</option><option value="flame">火焰重绘 · 独立实验</option>
-     </select></label>
-     {mode==='flame'&&<p>重绘会产生新的候选框。请逐图复核可见火焰边界和火点数量。</p>}
-     <label>每张基础图的派生数<input type="number" min="1" max="3" value={variants} onChange={e=>setVariants(Number(e.target.value))} required/></label>
-     <label><input type="checkbox" checked={controlnet&&Boolean(caps.controlnet_depth)} disabled={!caps.controlnet_depth} onChange={e=>setControlnet(e.target.checked)}/>ControlNet 深度约束</label>
-     {!caps.inpainting&&<p>当前环境缺少可用的扩散增强模型。</p>}
-     <button className="be-btn primary" disabled={busy||!mode||!caps.inpainting}>确认基础图并开始增强</button>
-    </form>
-   </details>}
-   {result.run_id&&<p><a href={`/?project=${project}&run=${result.run_id}#samples`}>标注与审核</a> · <a href={`/?project=${project}&run=${result.run_id}#versions`}>版本与导出</a></p>}
+   {canEnhance&&<p><a className="be-btn primary" href={`/?project=${encodeURIComponent(project)}&run=${encodeURIComponent(result.run_id)}&enhance=1#samples`}>前往主平台「样本与标注」发起 SD 扩散增强</a></p>}
+   {result.run_id&&<p><a href={`/?project=${encodeURIComponent(project)}&run=${encodeURIComponent(result.run_id)}#samples`}>标注与审核</a> · <a href={`/?project=${encodeURIComponent(project)}&run=${encodeURIComponent(result.run_id)}#versions`}>版本与导出</a></p>}
   </>}
  </section>
 }

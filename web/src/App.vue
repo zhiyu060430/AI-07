@@ -10,6 +10,7 @@ import FlameWorkbench from './components/FlameWorkbench.vue'
 import SceneEditorPage from './components/SceneEditorPage.vue'
 import RealReferences from './components/RealReferences.vue'
 import BatchDetection from './components/BatchDetection.vue'
+import DiffusionEnhancement from './components/DiffusionEnhancement.vue'
 import DatasetScenes from './components/DatasetScenes.vue'
 import {datasetScene,datasetScenes} from './components/datasetScenes'
 
@@ -62,6 +63,7 @@ async function copyLsSecret(field:'password'|'token',label:string){
 }
 const uploadFile=ref<File|null>(null),sourceUrl=ref(''),license=ref(''),importScene=ref(''),showImport=ref(false)
 const showCreateProject=ref(false),newProjectName=ref(''),projectBusy=ref(false),projectError=ref('')
+const enhancePanelRequested=ref(new URLSearchParams(location.search).get('enhance')==='1')
 const currentProjectName=computed(()=>projects.value.find(p=>p.id===project.value)?.name||project.value)
 
 const titles:Record<string,string>={members:'成员管理','scene-editor':'3D 场景编辑',simulation:'仿真与合成',overview:'焰序工作台',generate:'从场景开始，生成可追溯的数据',jobs:'任务中心',samples:'样本与标注',versions:'版本与导出',evaluation:'效果评价',engineering:'系统状态'}
@@ -182,6 +184,10 @@ function openTaskSamples(run:string,review=false){
  if(!review)return
  if(samples.value.some(sample=>sample.run_id===run&&sample.review_status==='pending'))reviewNext()
  else notify('本批次没有待审核样本')
+}
+function openSamplesForEnhance(run:string){
+ enhancePanelRequested.value=true
+ openTaskSamples(run,false)
 }
 function openTaskSample(sample:any){openTaskSamples(sample.run_id);openSample(sample)}
 const previousSample=computed(()=>{
@@ -513,7 +519,7 @@ onUnmounted(()=>{window.removeEventListener('hashchange',syncFromHash);clearInte
 
     <template v-else-if="page==='scene-editor'"><SceneEditorPage :project="project"/></template>
     <template v-else-if="page==='simulation'||page==='generate'">
-     <FlameWorkbench :key="project" :project="project" :scenes="scenes" :runs="runs" :samples="samples" :can-build="canBuild" @samples="openTaskSamples" @sample="openTaskSample" @scene-created="onSceneCreated" @scene-deleted="onSceneDeleted">
+     <FlameWorkbench :key="project" :project="project" :scenes="scenes" :runs="runs" :samples="samples" :can-build="canBuild" @samples="openTaskSamples" @sample="openTaskSample" @enhance="openSamplesForEnhance" @scene-created="onSceneCreated" @scene-deleted="onSceneDeleted">
       <template #default="{chooseReference}">
        <RealReferences :project="project" :runs="runs" :samples="samples" :run-id="runFilter" @select="chooseReference"/>
       </template>
@@ -521,11 +527,12 @@ onUnmounted(()=>{window.removeEventListener('hashchange',syncFromHash);clearInte
     </template>
 
     <template v-else-if="page==='jobs'">
-     <JobCenter :samples="samples" :jobs="jobs" :experiments="experiments" :versions="versions" :selected="selectedJob" :busy="busy" :project="project" @select="selectedJob=$event" @cancel="j=>act(()=>api(`/jobs/${j.id}/cancel`,'POST'),'取消请求已提交')" @retry="async j=>{const result=await act(()=>api(`/jobs/${j.id}/retry`,'POST'),'已创建重试任务');if(result)selectedJob=result}" @samples="openTaskSamples" @sample="openTaskSample"/>
+     <JobCenter :samples="samples" :jobs="jobs" :experiments="experiments" :versions="versions" :selected="selectedJob" :busy="busy" :project="project" @select="selectedJob=$event" @cancel="j=>act(()=>api(`/jobs/${j.id}/cancel`,'POST'),'取消请求已提交')" @retry="async j=>{const result=await act(()=>api(`/jobs/${j.id}/retry`,'POST'),'已创建重试任务');if(result)selectedJob=result}" @samples="openTaskSamples" @sample="openTaskSample" @enhance="openSamplesForEnhance"/>
     </template>
 
     <template v-else-if="page==='samples'">
      <DatasetScenes :samples="samples" :scene-for="sceneFor" :active="sceneFilter" @select="selectDatasetScene" @versions="openSceneVersions"/>
+     <DiffusionEnhancement :key="`sd-${project}`" :project="project" :run-id="runFilter" :jobs="jobs" :busy="busy" :can-build="canBuild" :open-requested="enhancePanelRequested" :submit="(jobId,data)=>act(()=>api(`/projects/${project}/synthesis/jobs/${jobId}/enhance`,'POST',data),'SD 扩散增强任务已排队')" @open-run="id=>openTaskSamples(id)" @open-job="job=>{selectedJob=job;go('jobs')}"/>
      <BatchDetection :key="project" :project="project" :run-id="runFilter" :runs="runs" :jobs="jobs" :samples="samples" :busy="busy" :submit="data=>act(()=>api(`/projects/${project}/detection/jobs`,'POST',data),'真实批次检测已排队')"/>
      <BatchWorkflow :runs="runs" :run-id="runFilter" :scenes="scenes" :samples="samples" @navigate="id=>{if(id==='versions'&&runFilter!=='all'){versionScope='batch';versionForm.run_id=runFilter}go(id)}" @review="reviewNext"/>
      <div v-if="referenceBatchLink" class="button-row"><a class="secondary small" :href="referenceBatchLink">用此批次建立真实参照 <ArrowRight :size="14"/></a></div>

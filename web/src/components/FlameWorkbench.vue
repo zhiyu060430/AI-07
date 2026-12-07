@@ -3,6 +3,7 @@ import {computed,onMounted,onUnmounted,ref,watch} from 'vue'
 import {ArrowRight,Box,Check,ChevronDown,Layers,Plus,RefreshCw,Search,SlidersHorizontal,Sparkles,Trash2,X} from 'lucide-vue-next'
 import {api,statusNames,time} from '../api'
 import {sceneDatasetLabels} from './datasetScenes'
+import {isEligibleBaseSynthesisJob} from './diffusionEnhancement'
 import {formatDimension,getAllSceneThumbnails,removeSceneThumbnail,subscribeSceneThumbnails,type SceneThumbnail} from './sceneThumbnails'
 import roomCover from '../assets/preset-covers/room.jpg'
 import forestCover from '../assets/preset-covers/forest.jpg'
@@ -11,7 +12,7 @@ import industrialCover from '../assets/preset-covers/industrial.jpg'
 type Reference={id:string;name:string;purpose:string;count:number}
 type SceneTemplate={id:string;name:string;base_scenario:string;description:string;domain_m:number[];cell_size_m:number;cells:number}
 const props=withDefaults(defineProps<{project:string;scenes:any[];runs:any[];samples:any[];canBuild?:boolean}>(),{canBuild:true})
-const emit=defineEmits<{sample:[sample:any];samples:[run:string];sceneCreated:[scene:any];sceneDeleted:[scene:any]}>()
+const emit=defineEmits<{sample:[sample:any];samples:[run:string];enhance:[run:string];sceneCreated:[scene:any];sceneDeleted:[scene:any]}>()
 const coverAssets=import.meta.glob('../assets/preset-covers/*.jpg',{eager:true,import:'default'}) as Record<string,string>
 const templateCovers:Record<string,string>=Object.fromEntries(
  Object.entries(coverAssets).map(([path,url])=>[path.split('/').pop()!.replace(/\.jpg$/,''),url])
@@ -433,7 +434,10 @@ onUnmounted(()=>{
     <section v-if="source" class="batch-preview" aria-label="此工况的合成样本">
      <div class="batch-preview-heading">
       <h3>合成样本</h3>
-      <button v-if="batchPreview" type="button" class="text-button" @click="emit('samples',batchPreview.job.result.run_id)">查看批次 <ArrowRight :size="14"/></button>
+      <div v-if="batchPreview" class="button-row">
+       <button v-if="isEligibleBaseSynthesisJob(batchPreview.job)" type="button" class="text-button" @click="emit('enhance',batchPreview.job.result!.run_id!)">SD 扩散增强 <ArrowRight :size="14"/></button>
+       <button type="button" class="text-button" @click="emit('samples',batchPreview.job.result.run_id)">查看批次 <ArrowRight :size="14"/></button>
+      </div>
      </div>
      <template v-if="batchPreview">
       <div class="sample-strip">

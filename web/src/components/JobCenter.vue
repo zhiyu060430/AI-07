@@ -7,8 +7,9 @@ import {hasVideo,selectJob} from './jobSelection'
 import BatchCalibrationResult from './BatchCalibrationResult.vue'
 import FrameSequencePlayer from './FrameSequencePlayer.vue'
 import {evaluationReportForJob} from './experimentSummary'
+import {isEligibleBaseSynthesisJob} from './diffusionEnhancement'
 const props=defineProps<{jobs:any[],selected:any,busy:boolean,project:string,samples?:any[],experiments:any[],versions?:any[]}>()
-const emit=defineEmits(['select','cancel','retry','samples','sample'])
+const emit=defineEmits(['select','cancel','retry','samples','sample','enhance'])
 const kindLabels:Record<string,string>={
  video:'FDS 仿真',
  editor:'Blender 渲染',
@@ -43,6 +44,7 @@ const isWorking=computed(()=>['queued','running'].includes(active.value?.status)
 const hasLiveFrames=computed(()=>isWorking.value&&['video','editor'].includes(active.value?.kind))
 const showFramePlayer=computed(()=>hasVideo(active.value)||hasLiveFrames.value)
 const canRetry=computed(()=>['failed','interrupted','cancelled'].includes(active.value?.status))
+const canEnhanceActive=computed(()=>isEligibleBaseSynthesisJob(active.value))
 const isEvaluation=computed(()=>['fid','detector-pair'].includes(active.value?.kind))
 const evaluationReport=computed(()=>evaluationReportForJob(active.value,props.experiments))
 const evaluationUrl=computed(()=>{
@@ -224,9 +226,10 @@ async function openVideo(live=false,quiet=false){
     <div v-else><h3>批次检测报告</h3><p>报告已生成，可在样本与标注中查看。</p></div>
     <a class="secondary" :href="evaluationUrl||detectionUrl">{{evaluationUrl?'查看本次评价':'查看本次检测'}}</a>
    </section>
-   <div v-if="isWorking||canRetry||simulationUrl||(hasVideo(active)&&active.kind==='video')||active.payload.scene_id" class="task-actions">
+   <div v-if="isWorking||canRetry||canEnhanceActive||simulationUrl||(hasVideo(active)&&active.kind==='video')||active.payload.scene_id" class="task-actions">
     <button v-if="isWorking" class="secondary" :disabled="busy" @click="emit('cancel',active)">取消任务</button>
     <button v-if="canRetry" class="primary" :disabled="busy" @click="emit('retry',active)">重试任务</button>
+    <button v-if="canEnhanceActive" class="secondary" @click="emit('enhance',active.result.run_id)">发起 SD 扩散增强</button>
     <a v-if="hasVideo(active)&&active.kind==='video'" class="primary" :href="editorUrl(active)+'&tab=synthesis'">用此仿真合成数据</a>
     <a v-if="simulationUrl" class="secondary" :href="simulationUrl" target="_blank" rel="noopener">查看 FDS 求解报告</a>
     <a v-if="trialJobId&&active.payload.scene_id" class="secondary" :href="editorUrl(active)+'&tab=synthesis'">复核样图与参数</a>
