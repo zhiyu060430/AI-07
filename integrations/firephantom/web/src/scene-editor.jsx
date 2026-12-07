@@ -529,20 +529,52 @@ function placedItem(asset, items, x, y) {
   };
 }
 
+export function fitAssetToDomain(shell, asset) {
+  if (!shell?.domain || !Array.isArray(asset?.size) || asset.size.length !== 3) return asset;
+  const [length, width, height] = shell.domain;
+  const [sx, sy, sz] = asset.size.map(Number);
+  if (!(sx > 0 && sy > 0 && sz > 0)) return asset;
+  const maxL = Math.max(0.1, length - 0.12);
+  const maxW = Math.max(0.1, width - 0.12);
+  const maxH = Math.max(0.1, height - 0.05);
+  const factor = Math.min(1, maxL / sx, maxW / sy, maxH / sz);
+  if (factor >= 0.9999) return asset;
+  const roundSize = (value) => Math.max(0.05, Math.round(value * 1000) / 1000);
+  return { ...asset, size: [roundSize(sx * factor), roundSize(sy * factor), roundSize(sz * factor)] };
+}
+
+function clampPointToDomain(shell, size, point) {
+  if (!shell?.domain || !Array.isArray(size) || size.length !== 3 || !point) return point;
+  const [length, width] = shell.domain;
+  const hx = size[0] / 2;
+  const hy = size[1] / 2;
+  const minX = 0.05 + hx;
+  const maxX = length - 0.05 - hx;
+  const minY = 0.05 + hy;
+  const maxY = width - 0.05 - hy;
+  if (minX > maxX || minY > maxY) return point;
+  return {
+    x: Math.min(maxX, Math.max(minX, point.x)),
+    y: Math.min(maxY, Math.max(minY, point.y)),
+  };
+}
+
 export function placeAsset(shell, items, asset, maxPlacements) {
-  const error = placementError(shell, items, asset, maxPlacements);
+  const fitted = fitAssetToDomain(shell, asset);
+  const error = placementError(shell, items, fitted, maxPlacements);
   if (error) return { error };
-  const spot = findSpot(shell, items, asset.size);
+  const spot = findSpot(shell, items, fitted.size);
   if (!spot) return { error: "附近没有空位了，先挪开一件" };
-  return { item: placedItem(asset, items, spot.x, spot.y) };
+  return { item: placedItem(fitted, items, spot.x, spot.y) };
 }
 
 export function placeAssetAt(shell, items, asset, maxPlacements, x, y) {
-  const error = placementError(shell, items, asset, maxPlacements);
+  const fitted = fitAssetToDomain(shell, asset);
+  const error = placementError(shell, items, fitted, maxPlacements);
   if (error) return { error };
-  const blocked = spotError(shell, items, asset.size, x, y);
+  const blocked = spotError(shell, items, fitted.size, x, y);
   if (blocked) return { error: blocked };
-  return { item: placedItem(asset, items, x, y) };
+  return { item: placedItem(fitted, items, x, y) };
 }
 
 export function assetRecord(assets, item) {
@@ -762,7 +794,7 @@ function PackageBody({ item, asset, selected }) {
     <ModelBoundary fallback={box}>
       <Suspense fallback={box}>
         <FittedModel url={asset.url} size={item.size} />
-        {box}
+        {selected ? box : null}
       </Suspense>
     </ModelBoundary>
   );
@@ -1475,9 +1507,11 @@ function PlacementGhost({ ghost }) {
         <meshStandardMaterial color={color} transparent opacity={0.35} depthWrite={false} />
       </mesh>
       {ghost.asset?.url && (
-        <Suspense fallback={null}>
-          <GhostModel url={ghost.asset.url} size={size} />
-        </Suspense>
+        <ModelBoundary fallback={null}>
+          <Suspense fallback={null}>
+            <GhostModel url={ghost.asset.url} size={size} />
+          </Suspense>
+        </ModelBoundary>
       )}
     </group>
   );
@@ -2328,10 +2362,12 @@ export function SceneWorkstation({
     }
     const asset = dragAsset.current;
     if (asset?.size) {
-      const error = spotError(liveShell, items, asset.size, point.x, point.y);
+      const fitted = fitAssetToDomain(liveShell, asset);
+      const clamped = clampPointToDomain(liveShell, fitted.size, point);
+      const error = spotError(liveShell, items, fitted.size, clamped.x, clamped.y);
       setGhost((current) => {
-        if (current?.asset === asset && current.error === error && Math.hypot(current.x - point.x, current.y - point.y) < 0.03) return current;
-        return { asset, x: point.x, y: point.y, error };
+        if (current?.asset?.asset_id === fitted.asset_id && current.error === error && Math.hypot(current.x - clamped.x, current.y - clamped.y) < 0.03) return current;
+        return { asset: fitted, x: clamped.x, y: clamped.y, error };
       });
       return;
     }
@@ -2346,16 +2382,14 @@ export function SceneWorkstation({
     const asset = dragAsset.current;
     dragAsset.current = null;
     setGhost(null);
-    if (!point) {
-      setNote("放到地面上");
-      return;
-    }
     const file = Array.from(transfer?.files || []).find((entry) => entry.name.toLowerCase().endsWith(".glb"));
     if (file) {
       setNote("");
       try {
         const uploaded = await onUpload(file);
-        add(uploaded, point);
+        const fitted = fitAssetToDomain(liveShell, uploaded);
+        const clamped = point ? clampPointToDomain(liveShell, fitted.size, point) : null;
+        add(fitted, clamped);
       } catch (error) {
         setNote(error.message || "上传失败");
       }
@@ -2363,7 +2397,13 @@ export function SceneWorkstation({
     }
     const assetId = transfer?.getData?.("application/x-firephantom-asset") || transfer?.getData?.("text/plain") || asset?.asset_id;
     const found = (assets || []).find((entry) => entry.asset_id === assetId) || asset;
-    if (found) add(found, point);
+    if (!found) {
+      if (!point) setNote("放到地面上");
+      return;
+    }
+    const fitted = fitAssetToDomain(liveShell, found);
+    const clamped = point ? clampPointToDomain(liveShell, fitted.size, point) : null;
+    add(fitted, clamped);
   };
   const poseOf = (viewpoint) => cameras.find((entry) => entry.viewpoint === viewpoint)?.pose;
   const commitOrigin = (point) => {

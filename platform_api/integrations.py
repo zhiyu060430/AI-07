@@ -1,10 +1,12 @@
 """Restricted third-party adapters; secrets never enter browser responses."""
 
 import os
+import re
 import shutil
 import subprocess
 import sys
 import threading
+from urllib.parse import urlsplit, urlunsplit
 import zipfile
 import httpx
 from fire_modeling.dataset import publish, export_version, label_studio_tasks, import_label_studio
@@ -221,3 +223,54 @@ def label_pull(db, run, reviewer):
         raise ValueError("Label Studio中尚无已完成的人工标注")
     with review_lock:
         return import_label_studio(root_for(run), completed, reviewer)
+
+
+def label_credentials():
+    """Return service account credentials used to authenticate against Label Studio."""
+    return {
+        "username": os.getenv("AI07_LS_USERNAME", "ai07-service@localhost"),
+        "password": os.getenv("AI07_LS_PASSWORD", ""),
+    }
+
+
+def label_public_url(db, request_host=None):
+    """Resolve browser-facing Label Studio URL, aligning localhost/127.0.0.1 with the request host."""
+    config = label_config(db)
+    base = (os.getenv("AI07_LABEL_STUDIO_PUBLIC_URL") or config.get("url") or "http://localhost:8082").rstrip("/")
+    if not request_host:
+        return base
+    req_host = urlsplit(f"//{request_host}").hostname
+    parsed = urlsplit(base)
+    if req_host in {"localhost", "127.0.0.1"} and parsed.hostname in {"localhost", "127.0.0.1"}:
+        netloc = f"{req_host}:{parsed.port}" if parsed.port else req_host
+        return urlunsplit((parsed.scheme, netloc, parsed.path, parsed.query, parsed.fragment)).rstrip("/")
+    return base
+
+
+def label_login_cookies(db):
+    """Sign into Label Studio using the service account and return session cookies."""
+    creds = label_credentials()
+    if not creds["password"]:
+        raise ValueError("未配置Label Studio服务账号密码")
+    base = label_config(db)["url"].rstrip("/")
+    with httpx.Client(base_url=base, timeout=15, follow_redirects=False) as client:
+        page = client.get("/user/login/")
+        csrf = page.cookies.get("csrftoken") or ""
+        if not csrf and page.text:
+            match = re.search(r'name=["\']csrfmiddlewaretoken["\']\s+value=["\']([^"\']+)["\']', page.text)
+            if match:
+                csrf = match.group(1)
+        resp = client.post(
+            "/user/login/",
+            data={
+                "email": creds["username"],
+                "password": creds["password"],
+                "csrfmiddlewaretoken": csrf,
+            },
+            headers={"Referer": base + "/user/login/"},
+        )
+        sessionid = client.cookies.get("sessionid") or resp.cookies.get("sessionid")
+        if not sessionid:
+            raise RuntimeError("Label Studio登录失败，请检查服务账号与密码")
+        csrftoken = client.cookies.get("csrftoken") or resp.cookies.get("csrftoken") or csrf
+        return {"sessionid": sessionid, "csrftoken": csrftoken}

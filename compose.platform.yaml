@@ -23,6 +23,8 @@ services:
       AI07_LABEL_STUDIO_URL: http://annotation-platform:8080
       AI07_LABEL_STUDIO_TOKEN: ${AI07_LS_TOKEN}
       AI07_LABEL_STUDIO_PUBLIC_URL: http://localhost:8082
+      AI07_LS_USERNAME: ai07-service@localhost
+      AI07_LS_PASSWORD: ${AI07_LS_PASSWORD}
       AI07_ALLOWED_ORIGINS: http://localhost:3000,http://127.0.0.1:3000
       AI07_FIREPHANTOM_URL: http://firephantom:8765
       AI07_TUNING_OLLAMA_MODEL: ${AI07_TUNING_OLLAMA_MODEL:-}

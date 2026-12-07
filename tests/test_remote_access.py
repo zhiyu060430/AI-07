@@ -100,6 +100,68 @@ def test_private_mode_allows_only_configured_https_origin(client, monkeypatch):
     )
 
 
+def test_label_studio_settings_secrets_only_for_admin(client, monkeypatch):
+    monkeypatch.setenv("AI07_MANAGED_ACCOUNTS", "1")
+    monkeypatch.setenv("AI07_LS_USERNAME", "ai07-service@localhost")
+    monkeypatch.setenv("AI07_LS_PASSWORD", "ls-secret-pass-123")
+    monkeypatch.setenv("AI07_LABEL_STUDIO_TOKEN", "ls-secret-token-456")
+    monkeypatch.setenv("AI07_LABEL_STUDIO_PUBLIC_URL", "http://localhost:8082")
+    login(client)
+    settings_resp = client.get("/api/settings")
+    assert "ls-secret-pass-123" not in settings_resp.text
+    assert "ls-secret-token-456" not in settings_resp.text
+    admin_settings = settings_resp.json()["label_studio"]
+    assert admin_settings["public_url"] == "http://localhost:8082"
+    assert admin_settings["service_username"] == "ai07-service@localhost"
+    creds_resp = client.get("/api/settings/label-studio/credentials")
+    assert creds_resp.status_code == 200
+    assert creds_resp.json() == {
+        "username": "ai07-service@localhost",
+        "password": "ls-secret-pass-123",
+        "token": "ls-secret-token-456",
+    }
+    assert (
+        client.post(
+            "/api/projects/ai07/users",
+            json={"username": "annotator_1", "password": "test-password-123", "role": "reviewer"},
+        ).status_code
+        == 200
+    )
+    client.post("/api/logout")
+    assert (
+        client.post(
+            "/api/login", json={"username": "annotator_1", "password": "test-password-123"}
+        ).status_code
+        == 200
+    )
+    reviewer_settings = client.get("/api/settings").json()["label_studio"]
+    assert reviewer_settings["public_url"] == "http://localhost:8082"
+    assert client.get("/api/settings/label-studio/credentials").status_code == 403
+
+
+def test_label_studio_launch_requires_auth_and_sets_session_cookie(client, monkeypatch):
+    from platform_api import app as platform_app
+
+    monkeypatch.setenv("AI07_REQUIRE_LOGIN", "1")
+    monkeypatch.setenv("AI07_LABEL_STUDIO_PUBLIC_URL", "http://localhost:8082")
+    assert client.get("/api/label-studio/launch", follow_redirects=False).status_code == 401
+    login(client)
+    monkeypatch.setattr(
+        platform_app,
+        "label_login_cookies",
+        lambda db: {"sessionid": "ls-session-abc", "csrftoken": "ls-csrf-xyz"},
+    )
+    resp = client.get(
+        "/api/label-studio/launch",
+        headers={"Host": "127.0.0.1:3000"},
+        follow_redirects=False,
+    )
+    assert resp.status_code == 302
+    assert resp.headers["location"] == "http://127.0.0.1:8082/"
+    assert resp.cookies.get("sessionid") == "ls-session-abc"
+    assert resp.cookies.get("csrftoken") == "ls-csrf-xyz"
+
+
 def test_private_mode_accepts_same_host_origin_without_allowlist(client, monkeypatch):
     monkeypatch.setenv("AI07_REQUIRE_LOGIN", "1")
     monkeypatch.setenv("AI07_ALLOWED_ORIGINS", "")

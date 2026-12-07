@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import {computed,nextTick,onMounted,onUnmounted,ref,watch} from 'vue'
-import {Flame,FolderKanban,LayoutDashboard,Images,GitBranch,ChartNoAxesCombined,ShieldCheck,ArrowUpRight,ArrowRight,Plus,Play,Search,RefreshCw,ChevronRight,LogIn,LogOut,Menu,X,Layers,Box,Activity,Download,CheckCircle2,AlertCircle,Upload,Users,UserPlus,Settings2,ScanLine,Zap,Eye,Trash2} from 'lucide-vue-next'
+import {Flame,FolderKanban,LayoutDashboard,Images,GitBranch,ChartNoAxesCombined,ShieldCheck,ArrowUpRight,ArrowRight,Plus,Play,Search,RefreshCw,ChevronRight,LogIn,LogOut,Menu,X,Layers,Box,Activity,Download,CheckCircle2,AlertCircle,Upload,Users,UserPlus,Settings2,ScanLine,Zap,Eye,EyeOff,Copy,Trash2} from 'lucide-vue-next'
 import {api,time,statusNames as sn} from './api'
 import BoxEditor from './components/BoxEditor.vue'
 import BatchWorkflow from './components/BatchWorkflow.vue'
@@ -42,14 +42,29 @@ const needsLogin=computed(()=>authReady.value&&auth.value.require_login!==false&
 const localTools=['localhost','127.0.0.1','::1','[::1]'].includes(location.hostname)
 const visibleNav=computed(()=>canManageUsers.value?[...nav,{id:'members',name:'成员管理',icon:Users}]:nav)
 const versionForm=ref({run_id:new URLSearchParams(location.search).get('run')||'',name:'v0.1.0',research_snapshot:true}),labelForm=ref({url:'http://127.0.0.1:8080',token:'',auth_type:'Token'})
-const continuousReview=ref(false),labelState=ref<any>(null),labelBusy=ref(false),labelError=ref('')
-const uploadFile=ref<File|null>(null),sourceUrl=ref(''),license=ref(''),showImport=ref(false)
+const continuousReview=ref(false),labelState=ref<any>(null),labelBusy=ref(false),labelError=ref(''),showLsSecrets=ref(false),lsCredentials=ref<{username:string;password:string;token:string}|null>(null)
+async function toggleLsSecrets(){
+ if(showLsSecrets.value){showLsSecrets.value=false;return}
+ if(!lsCredentials.value){
+  try{lsCredentials.value=await api('/settings/label-studio/credentials')}catch(e){error.value=(e as Error).message;return}
+ }
+ showLsSecrets.value=true
+}
+async function copyText(text:string,label:string){
+ if(!text)return
+ try{await navigator.clipboard.writeText(text);notify(`已复制${label}`)}catch{error.value=`无法复制${label}，请手动选择复制`}
+}
+async function copyLsSecret(field:'password'|'token',label:string){
+ if(!lsCredentials.value){
+  try{lsCredentials.value=await api('/settings/label-studio/credentials')}catch(e){error.value=(e as Error).message;return}
+ }
+ await copyText(lsCredentials.value?.[field]||'',label)
+}
+const uploadFile=ref<File|null>(null),sourceUrl=ref(''),license=ref(''),importScene=ref(''),showImport=ref(false)
 const showCreateProject=ref(false),newProjectName=ref(''),projectBusy=ref(false),projectError=ref('')
 const currentProjectName=computed(()=>projects.value.find(p=>p.id===project.value)?.name||project.value)
 
 const titles:Record<string,string>={members:'成员管理','scene-editor':'3D 场景编辑',simulation:'仿真与合成',overview:'焰序工作台',generate:'从场景开始，生成可追溯的数据',jobs:'任务中心',samples:'样本与标注',versions:'版本与导出',evaluation:'效果评价',engineering:'系统状态'}
-const kickers:Record<string,string>={members:'TEAM',simulation:'SIMULATION',jobs:'JOBS',samples:'SAMPLES',versions:'RELEASES',evaluation:'EVALUATION',engineering:'SYSTEM','scene-editor':'3D STUDIO'}
-const subtitles:Record<string,string>={members:'管理项目成员与角色权限。','scene-editor':'配置 3D 场景与火源，直接进入写实渲染。',simulation:'从预设新建或选择场景，在 3D 编辑器完成仿真，再复用 FDS 物理场批量合成训练数据。',jobs:'查看任务队列、帧序列回放与执行日志。',samples:'检查候选框、人工审核并同步标注平台。',versions:'将已审核样本冻结为可追溯的数据版本并导出。',evaluation:'对比真实参照数据，量化分布与检测增益。',engineering:'查看计算引擎状态、服务健康度与外部工具集成。'}
 
 const sceneFilter=ref('all'),batchRealScene=ref('')
 const versionScope=ref('batch'),versionScene=ref('aerial'),versionPreview=ref<any>(null),versionPreviewError=ref('')
@@ -66,6 +81,8 @@ const sceneSamples=computed(()=>sceneFilter.value==='all'?samples.value:samples.
 const filtered=computed(()=>sceneSamples.value.filter(s=>(!search.value||`${s.sample_id} ${s.run_name}`.toLowerCase().includes(search.value.toLowerCase()))&&(source.value==='all'||s.route===source.value)&&(reviewFilter.value==='all'||s.review_status===reviewFilter.value)&&(runFilter.value==='all'||s.run_id===runFilter.value)&&(qualityFilter.value==='all'||(qualityFilter.value==='pass'?s.quality?.auto_screen_pass===true:s.quality?.auto_screen_pass===false))))
 const pagedSamples=computed(()=>filtered.value.slice(0,samplePage.value*60))
 const filteredRealSamples=computed(()=>filtered.value.filter(s=>s.route==='real'))
+const realTotalCount=computed(()=>samples.value.filter(s=>s.route==='real').length)
+const unclassifiedRealCount=computed(()=>samples.value.filter(s=>s.route==='real'&&sceneFor(s)===null).length)
 watch([search,source,reviewFilter,qualityFilter,runFilter,sceneFilter],()=>{samplePage.value=1})
 const runs=computed(()=>overview.value?.runs||[])
 const sceneRuns=computed(()=>{
@@ -262,12 +279,15 @@ function openRealVersions(runId?:string){
 }
 async function upload(){
  if(!uploadFile.value&&!sourceUrl.value.trim()){error.value='请选择 ZIP 或填写可下载的数据集链接';return}
+ const chosenScene=importScene.value
  const form=new FormData()
  if(uploadFile.value)form.append('file',uploadFile.value)
  form.append('source_url',sourceUrl.value)
  form.append('license_note',license.value)
- const result=await act(()=>api(`/projects/${project.value}/import-coco`,'POST',form),'真实数据已导入，仍需人工确认标签')
- if(result){showImport.value=false;uploadFile.value=null;sourceUrl.value='';license.value='';selectDatasetScene('all');runFilter.value=result.id}
+ if(chosenScene)form.append('real_scene',chosenScene)
+ const msg=chosenScene?`真实数据已导入到「${realSceneLabel(chosenScene)}」，仍需人工确认标签`:'真实数据已导入，可在「待归类真实图」中查看并归类'
+ const result=await act(()=>api(`/projects/${project.value}/import-coco`,'POST',form),msg)
+ if(result){showImport.value=false;uploadFile.value=null;sourceUrl.value='';license.value='';importScene.value='';selectDatasetScene(chosenScene||'unclassified','real');runFilter.value=result.id}
 }
 async function loadMembers(){
  members.value=[];membersError.value=''
@@ -444,7 +464,7 @@ onUnmounted(()=>{window.removeEventListener('hashchange',syncFromHash);clearInte
 
    <div class="page-content">
     <div v-if="page!=='overview'" class="page-heading">
-     <div><span class="kicker">{{kickers[page]||'WORKBENCH'}}</span><h1>{{titles[page]||titles.overview}}</h1><p>{{subtitles[page]||''}}</p></div>
+     <h1>{{titles[page]||titles.overview}}</h1>
      <div class="page-heading-actions">
       <button v-if="page==='samples'&&canBuild" class="secondary" @click="showImport=!showImport"><Upload :size="15"/>导入真实数据</button>
      </div>
@@ -516,6 +536,7 @@ onUnmounted(()=>{window.removeEventListener('hashchange',syncFromHash);clearInte
       </div>
       <form class="form-grid import-form" @submit.prevent="upload">
        <label>{{localTools?'图片 ZIP 或 COCO ZIP':'COCO ZIP'}}<input type="file" accept=".zip,application/zip" @change="uploadFile=($event.target as HTMLInputElement).files?.[0]||null"></label>
+       <label>归属火情场景<select v-model="importScene"><option value="">暂不归类（导入后再分）</option><option v-for="scene in datasetScenes" :key="scene.id" :value="scene.id">{{scene.id==='negative'?'无火干扰':scene.label}}</option></select></label>
        <label>原始来源链接<input v-model="sourceUrl" type="url" :required="!uploadFile" placeholder="COCO ZIP 必填；本地图片 ZIP 可留空"></label>
        <label>授权或许可证说明<input v-model="license" placeholder="COCO ZIP 必填；图片 ZIP 或链接可留空"></label>
        <button class="primary" :disabled="busy"><Upload :size="16"/>{{uploadFile?'导入 ZIP':'从链接下载并导入'}}</button>
@@ -526,10 +547,15 @@ onUnmounted(()=>{window.removeEventListener('hashchange',syncFromHash);clearInte
        <BoxEditor :sample="selected" :busy="busy" :continuous="continuousReview" :has-previous="Boolean(previousSample)" :progress="reviewProgress" :parent="samples.find(s=>s.run_id===selected.run_id&&s.sample_id===selected.parent_id)" @save="saveReview" @previous="reviewPrevious" @close="selected=null;continuousReview=false"/>
       </div>
      </div>
-     <div class="filter-bar"><label class="search-field"><Search :size="17"/><input v-model="search" aria-label="搜索样本" placeholder="搜索样本或批次"></label><select v-model="runFilter" aria-label="批次筛选"><option value="all">全部生成批次</option><option v-for="r in sceneRuns" :key="r.id" :value="r.id">{{r.name}}</option></select><select v-model="source" aria-label="来源筛选"><option value="all">全部来源</option><option value="physics">物理生成</option><option value="preview">程序预览</option><option value="real">真实导入</option></select><select v-model="reviewFilter" aria-label="审核筛选"><option value="all">全部审核状态</option><option value="pending">待审核</option><option value="approved">已通过</option><option value="rejected">已剔除</option></select><select v-model="qualityFilter" aria-label="质量筛选"><option value="all">全部质量状态</option><option value="pass">自动筛选通过</option><option value="issue">需检查质量</option></select><span class="result-count">{{filtered.length}}张样本</span></div>
+     <div class="button-row" style="margin-bottom:10px">
+      <button type="button" class="secondary small" :aria-pressed="sceneFilter==='all'&&source==='all'&&runFilter==='all'" @click="selectDatasetScene('all')">全部样本 ({{samples.length}})</button>
+      <button type="button" class="secondary small" :aria-pressed="sceneFilter==='all'&&source==='real'&&runFilter==='all'" @click="selectDatasetScene('all','real')">真实导入 ({{realTotalCount}})</button>
+      <button v-if="unclassifiedRealCount>0" type="button" class="secondary small" :aria-pressed="sceneFilter==='unclassified'" @click="selectDatasetScene('unclassified','real')">待归类真实图 ({{unclassifiedRealCount}})</button>
+     </div>
+     <div class="filter-bar"><label class="search-field"><Search :size="17"/><input v-model="search" aria-label="搜索样本" placeholder="搜索样本或批次"></label><select v-model="runFilter" aria-label="批次筛选"><option value="all">全部批次</option><option v-for="r in sceneRuns" :key="r.id" :value="r.id">{{r.name}}</option></select><select v-model="source" aria-label="来源筛选"><option value="all">全部来源</option><option value="physics">物理生成</option><option value="preview">程序预览</option><option value="real">真实导入</option></select><select v-model="reviewFilter" aria-label="审核筛选"><option value="all">全部审核状态</option><option value="pending">待审核</option><option value="approved">已通过</option><option value="rejected">已剔除</option></select><select v-model="qualityFilter" aria-label="质量筛选"><option value="all">全部质量状态</option><option value="pass">自动筛选通过</option><option value="issue">需检查质量</option></select><span class="result-count">{{filtered.length}}张样本</span></div>
      <div v-if="filteredRealSamples.length" class="run-toolbar"><span><Layers :size="16"/>真实样本批量归类</span><select v-model="batchRealScene" aria-label="选择真实场景分类"><option value="" disabled>选择目标场景…</option><option v-for="scene in datasetScenes" :key="scene.id" :value="scene.id">{{scene.id==='negative'?'无火干扰':scene.label}}</option></select><button type="button" class="secondary small" :disabled="busy||!batchRealScene" @click="applyBatchRealScene">应用到当前 {{filteredRealSamples.length}} 张真实图</button></div>
      <div v-if="runFilter!=='all'" class="run-toolbar"><span><ScanLine :size="17"/>批次操作</span><button class="text-button" :disabled="busy" @click="act(()=>api(`/runs/${runFilter}/quality`,'POST'),'结构质检已重新计算')">重新质检</button><button class="text-button" :disabled="busy" @click="reviewNext">页内连续审核</button><button class="text-button" :disabled="labelBusy" @click="syncLabels">{{labelBusy?'后台同步中…':labelState?.connected?'重试/同步Label Studio':'连接并同步Label Studio'}}</button><button class="text-button" :disabled="busy||labelBusy||!labelState?.connected" @click="labelAction('pull')">回导外部人工标签</button><button v-if="canBuild" class="text-button danger-link" :disabled="busy" @click="askDeleteRun(runFilter)"><Trash2 :size="14"/>删除批次</button></div>
-     <details v-if="runFilter!=='all'" class="integration-details"><summary>Label Studio 同步状态</summary><p class="context-note">直接在本页框选、修订并审核，只需平台登录。{{labelState?.connected?'Label Studio已连接；待同步 '+labelState.pending_sync+' 条审核记录。':'连接后，页内审核将通过后台接口同步到Label Studio。'}}<a v-if="labelState?.url&&localTools" :href="labelState.url" target="_blank" rel="noreferrer">完整工具（可选）</a><span v-if="labelState?.connected&&localTools">，完整工具需用 Label Studio 服务账号单独登录（账号见部署文档）</span><span v-if="labelState?.url&&!localTools">完整 Label Studio 只监听本机，远程成员请用本页审核；同步由后台完成，不影响审核结果。</span></p></details><p v-if="labelError" class="message error" role="alert">{{labelError}}</p>
+     <details v-if="runFilter!=='all'" class="integration-details"><summary>Label Studio 同步状态</summary><p class="context-note">直接在本页框选、修订并审核，只需平台登录。{{labelState?.connected?'Label Studio已连接；待同步 '+labelState.pending_sync+' 条审核记录。':'连接后，页内审核将通过后台接口同步到Label Studio。'}}<a v-if="localTools" :href="`/api/label-studio/launch?run_id=${encodeURIComponent(runFilter)}`" target="_blank" rel="noreferrer">免密打开 Label Studio（自动以服务账号登录） <ArrowUpRight :size="14"/></a><span v-else>完整 Label Studio 只监听本机，远程成员请用本页审核；同步由后台完成，不影响审核结果。</span></p></details><p v-if="labelError" class="message error" role="alert">{{labelError}}</p>
      <div class="sample-gallery"><article class="sample-tile" v-for="s in pagedSamples" :key="s.run_id+s.sample_id"><button class="sample-visual" @click="openSample(s)"><img :src="s.url" :alt="s.sample_id" loading="lazy"><svg :viewBox="`0 0 ${s.width} ${s.height}`" class="candidate-overlay" aria-hidden="true"><rect v-for="(b,i) in s.boxes" :key="i" :x="b[0]" :y="b[1]" :width="b[2]-b[0]" :height="b[3]-b[1]"/></svg><span class="image-badge">{{s.source==='diffusion'?'SD增强':sn[s.route]}}</span><span class="image-action"><ScanLine :size="16"/>检查与编辑</span></button><div class="sample-caption"><div><strong>{{s.sample_id}}</strong><span>{{s.width}} × {{s.height}} · {{s.boxes.length}}个候选框</span></div><span class="badge" :class="s.review_status">{{sn[s.review_status]}}</span></div><div class="sample-id"><span class="quality-dot" :class="{pass:s.quality?.auto_screen_pass}"></span>{{s.quality?(s.quality.auto_screen_pass===false?'需检查质量或候选框':s.quality.structural_pass?'结构质检通过':'结构质检有问题'):'尚无质检记录'}}<template v-if="s.route==='real'"> · {{realSceneLabel(s.real_scene)}}</template></div></article></div><div v-if="pagedSamples.length<filtered.length" class="gallery-more"><button class="secondary" @click="samplePage++">加载更多（已显示 {{pagedSamples.length}} / {{filtered.length}} 张）</button></div><div v-if="!filtered.length" class="empty-state"><Images :size="36"/><h2>暂无符合条件的样本</h2><p>调整筛选条件或导入数据。</p></div>
     </template>
 
@@ -564,11 +590,19 @@ onUnmounted(()=>{window.removeEventListener('hashchange',syncFromHash);clearInte
        <div class="integration-list"><div v-for="(s,i) in settings.stacks||[]" :key="s.name"><span class="integration-glyph"><component :is="[Activity,Box,Zap,ScanLine,GitBranch,Layers][i%6]" :size="16"/></span><strong>{{s.name}}</strong><span>{{s.purpose}}</span><span class="badge" :class="s.status==='ready'||s.status==='worker'?'approved':'pending'">{{s.status==='ready'?'就绪':s.status==='worker'?'在线':s.status==='configure'?'待配置':'离线'}}</span></div></div>
        <details class="integration-details dev-links">
         <summary>开发者与运维入口</summary>
-        <div class="button-row external-tools"><a href="/docs" target="_blank" class="text-button">OpenAPI 文档 <ArrowUpRight :size="14"/></a><a v-if="localTools" href="http://localhost:9090" target="_blank" class="text-button">Prometheus <ArrowUpRight :size="14"/></a><a v-if="localTools" href="http://localhost:3001" target="_blank" class="text-button">Grafana <ArrowUpRight :size="14"/></a><a v-if="localTools" href="http://localhost:9000" target="_blank" class="text-button">SonarQube <ArrowUpRight :size="14"/></a></div>
+        <div class="button-row external-tools"><a v-if="localTools&&settings.label_studio?.configured" href="/api/label-studio/launch" target="_blank" rel="noreferrer" class="text-button">Label Studio（免密登录）<ArrowUpRight :size="14"/></a><a href="/docs" target="_blank" class="text-button">OpenAPI 文档 <ArrowUpRight :size="14"/></a><a v-if="localTools" href="http://localhost:9090" target="_blank" class="text-button">Prometheus <ArrowUpRight :size="14"/></a><a v-if="localTools" href="http://localhost:3001" target="_blank" class="text-button">Grafana <ArrowUpRight :size="14"/></a><a v-if="localTools" href="http://localhost:9000" target="_blank" class="text-button">SonarQube <ArrowUpRight :size="14"/></a></div>
        </details>
       </section>
       <section v-if="canManageUsers" class="form-panel">
        <div class="section-heading"><div><span class="sec-kicker">INTEGRATION</span><h2>Label Studio 标注同步</h2></div><Settings2 :size="17"/></div>
+       <div v-if="settings.label_studio" class="stacked-form">
+        <p class="context-note">外部地址：<code>{{settings.label_studio.public_url||settings.label_studio.url}}</code> <a v-if="localTools&&settings.label_studio.configured" href="/api/label-studio/launch" target="_blank" rel="noreferrer" class="secondary small">免密打开 Label Studio <ArrowUpRight :size="14"/></a></p>
+        <div class="integration-details">
+         <p class="context-note">服务邮箱：<code>{{settings.label_studio.service_username||'ai07-service@localhost'}}</code> <button type="button" class="text-button" @click="copyText(settings.label_studio.service_username||'ai07-service@localhost','服务邮箱')"><Copy :size="13"/>复制</button></p>
+         <p class="context-note">服务密码：<code>{{showLsSecrets?(lsCredentials?.password||'未配置'):'••••••••••••••••'}}</code> <button type="button" class="text-button" @click="toggleLsSecrets"><component :is="showLsSecrets?EyeOff:Eye" :size="13"/>{{showLsSecrets?'隐藏':'显示'}}</button> <button type="button" class="text-button" @click="copyLsSecret('password','服务密码')"><Copy :size="13"/>复制</button></p>
+         <p class="context-note">API Token：<code>{{showLsSecrets?(lsCredentials?.token||'未配置'):'••••••••••••••••'}}</code> <button type="button" class="text-button" @click="copyLsSecret('token','API Token')"><Copy :size="13"/>复制</button></p>
+        </div>
+       </div>
        <form class="stacked-form" @submit.prevent="act(()=>api('/settings/label-studio','POST',labelForm),'配置已保存')">
         <label>服务地址<input v-model="labelForm.url" placeholder="http://127.0.0.1:8080" required></label>
         <div class="form-grid"><label>认证方式<select v-model="labelForm.auth_type"><option value="Token">Legacy Token</option><option value="Bearer">Bearer Token</option></select></label><label>访问令牌<input type="password" v-model="labelForm.token" autocomplete="off" required></label></div>

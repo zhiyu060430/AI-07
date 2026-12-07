@@ -10,6 +10,7 @@ export function datasetScene(sample:any,target?:string) {
  if(sample.route==='real'){
   const type=sample.real_scene
   if(!datasetScenes.some(scene=>scene.id===type))return null
+  if(sample.review_status!=='approved')return type
   if(type==='negative')return sample.boxes?.length?null:type
   if(type==='multiple' && sample.boxes?.length<2)return null
   if(type==='aerial' && !sample.boxes?.some(([x1,y1,x2,y2]:number[])=>((x2-x1)*(y2-y1))/(sample.width*sample.height)<.01))return null

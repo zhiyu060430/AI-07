@@ -326,3 +326,30 @@ def test_cli_errors_and_doctor(tmp_path):
         encoding="utf-8",
     )
     assert proc.returncode == 2 and "ERROR:" in proc.stderr
+
+
+def test_boxes_from_mask_filters_shards_and_preserves_multi_fire():
+    # 1. Filters tiny ember/noise shards on 512x512 masks and bridges narrow occlusion gaps.
+    mask = np.zeros((512, 512), dtype=np.uint8)
+    mask[100:200, 100:250] = 255
+    mask[202:300, 100:250] = 255  # 2px gap bridged by closing
+    mask[19:27, 425:430] = 255  # 5x8 tiny shard (filtered)
+    mask[400:408, 40:48] = 255  # 8x8 tiny shard (filtered)
+    boxes = boxes_from_mask(mask)
+    assert boxes == [[100, 100, 250, 300]]
+
+    # 2. Suppresses nested fragment boxes inside a concave L-shaped fire bounding box.
+    nested_mask = np.zeros((512, 512), dtype=np.uint8)
+    nested_mask[50:350, 50:120] = 255
+    nested_mask[280:350, 50:350] = 255
+    nested_mask[140:160, 200:220] = 255  # Isolated 20x20 shard inside [50, 50, 350, 350]
+    assert boxes_from_mask(nested_mask) == [[50, 50, 350, 350]]
+
+    # 3. Preserves separate fire sources that are physically apart.
+    multi_mask = np.zeros((512, 512), dtype=np.uint8)
+    multi_mask[60:140, 60:140] = 255
+    multi_mask[300:380, 320:400] = 255
+    multi_boxes = boxes_from_mask(multi_mask)
+    assert len(multi_boxes) == 2
+    assert [60, 60, 140, 140] in multi_boxes
+    assert [320, 300, 400, 380] in multi_boxes

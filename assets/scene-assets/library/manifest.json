@@ -1,6 +1,6 @@
 {
   "count": 161,
-  "total_bytes": 2636460,
+  "total_bytes": 2648260,
   "assets": {
     "painted_wooden_sofa": {
       "source": "Poly Haven",
@@ -17,15 +17,15 @@
       "license": "CC0",
       "bytes": 378624
     },
-    "wooden_crate_01": {
-      "source": "Poly Haven",
-      "license": "CC0",
-      "bytes": 307636
-    },
     "boulder_01": {
       "source": "AI-07 CC0 Low-Poly",
       "license": "CC0",
       "bytes": 2636
+    },
+    "wooden_crate_01": {
+      "source": "Poly Haven",
+      "license": "CC0",
+      "bytes": 307636
     },
     "BirchTree_1": {
       "source": "Quaternius Ultimate Nature",
@@ -765,17 +765,17 @@
     "WoodLog": {
       "source": "Quaternius Ultimate Nature",
       "license": "CC0",
-      "bytes": 1960
+      "bytes": 4304
     },
     "WoodLog_Moss": {
       "source": "Quaternius Ultimate Nature",
       "license": "CC0",
-      "bytes": 1964
+      "bytes": 6692
     },
     "WoodLog_Snow": {
       "source": "Quaternius Ultimate Nature",
       "license": "CC0",
-      "bytes": 1960
+      "bytes": 6688
     },
     "Barrel_01": {
       "source": "Poly Haven",

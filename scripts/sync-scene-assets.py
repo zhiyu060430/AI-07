@@ -182,11 +182,31 @@ class _MeshBuilder:
         tris = []
         for i in range(segs):
             j = (i + 1) % segs
+            # Counter-clockwise winding when viewed from outside (+normal)
+            tris.append([i, segs + j, j])
+            tris.append([i, segs + i, segs + j])
+            tris.append([bi, i, j])
+            if r_top > 1e-4:
+                tris.append([ti, segs + j, segs + i])
+        self.add_mesh(verts, np.array(tris, dtype=np.uint32), color, roughness, metallic)
+
+    def add_horizontal_cylinder(self, center, radius, length, segs, color, roughness=0.9, metallic=0.0):
+        cx, cy, cz = center
+        x0, x1 = cx - length / 2.0, cx + length / 2.0
+        angles = np.linspace(0, 2 * math.pi, segs, endpoint=False)
+        left = np.stack([np.full(segs, x0), cy + radius * np.cos(angles), cz + radius * np.sin(angles)], axis=1)
+        right = np.stack([np.full(segs, x1), cy + radius * np.cos(angles), cz + radius * np.sin(angles)], axis=1)
+        lc = np.array([[x0, cy, cz]])
+        rc = np.array([[x1, cy, cz]])
+        verts = np.vstack([left, right, lc, rc]).astype(np.float32)
+        li, ri = 2 * segs, 2 * segs + 1
+        tris = []
+        for i in range(segs):
+            j = (i + 1) % segs
             tris.append([i, j, segs + j])
             tris.append([i, segs + j, segs + i])
-            tris.append([bi, j, i])
-            if r_top > 1e-4:
-                tris.append([ti, segs + i, segs + j])
+            tris.append([li, j, i])
+            tris.append([ri, segs + i, segs + j])
         self.add_mesh(verts, np.array(tris, dtype=np.uint32), color, roughness, metallic)
 
     def add_ico(self, center, radii, color, roughness=0.88, metallic=0.0, seed=0, jitter=0.14):
@@ -375,7 +395,12 @@ def generate_procedural_glb(asset_id: str, meta: dict) -> bytes:
         if "stump" in low:
             mb.add_cylinder((0, h * 0.5, 0), min(w, d) * 0.46, min(w, d) * 0.38, h, 9, bark)
         else:
-            mb.add_box((0, h * 0.5, 0), (w * 0.95, h * 0.85, d * 0.85), bark)
+            r = min(h, d) * 0.46
+            mb.add_horizontal_cylinder((0, r, 0), r, w * 0.96, 10, bark, roughness=0.92)
+            if "moss" in low:
+                mb.add_ico((0, r * 1.85, 0), (w * 0.26, r * 0.28, r * 0.55), (0.28, 0.46, 0.20), seed=seed, jitter=0.18)
+            elif "snow" in low:
+                mb.add_ico((0, r * 1.85, 0), (w * 0.30, r * 0.24, r * 0.58), (0.86, 0.90, 0.94), seed=seed, jitter=0.14)
     elif "rock" in low or "boulder" in low or "stone" in low or "pebble" in low or group == "石头":
         col = (0.78, 0.82, 0.86) if "snow" in low else (0.34, 0.40, 0.30) if "moss" in low else (0.44, 0.43, 0.41)
         mb.add_ico((0, h * 0.46, 0), (w * 0.48, h * 0.48, d * 0.48), col, roughness=0.95, seed=seed, jitter=0.24)
@@ -386,29 +411,65 @@ def generate_procedural_glb(asset_id: str, meta: dict) -> bytes:
     return mb.build_glb()
 
 
+def _is_procedural_glb(path: Path) -> bool:
+    if not path.is_file() or path.stat().st_size <= 256:
+        return True
+    try:
+        data = path.read_bytes()
+        if data[:4] != b"glTF":
+            return True
+        json_len = struct.unpack("<I", data[12:16])[0]
+        g = json.loads(data[20 : 20 + json_len].decode("utf-8"))
+        return g.get("asset", {}).get("generator") == "AI-07 CC0 Scene Library"
+    except Exception:
+        return True
+
+
 def main() -> None:
     import sys
     sys.path.insert(0, str(ROOT))
     from fire_modeling.editor_contract import upstream
 
+    force_procedural = "--force-procedural" in sys.argv[1:]
     OUT_LIB.mkdir(parents=True, exist_ok=True)
     p = upstream()
+    existing_manifest: dict[str, dict] = {}
+    manifest_file = OUT_LIB / "manifest.json"
+    if manifest_file.is_file():
+        existing_manifest = json.loads(manifest_file.read_text(encoding="utf-8")).get("assets", {})
     manifest_records: dict[str, dict] = {}
 
-    # 1. Pack genuine Poly Haven CC0 glTF models
-    ph_results = pack_polyhaven_models()
-    manifest_records.update(ph_results)
+    if not force_procedural:
+        # 1. Pack genuine Poly Haven CC0 glTF models
+        ph_results = pack_polyhaven_models()
+        manifest_records.update(ph_results)
 
     # 2. Generate clean multi-part GLBs for all remaining PRESETS so 100% of models load
     generated = 0
     for asset_id, meta in p.PRESETS.items():
         out_glb = OUT_LIB / f"{asset_id}.glb"
-        if out_glb.is_file() and out_glb.stat().st_size > 256:
-            manifest_records.setdefault(asset_id, {"source": meta.get("source") or "CC0", "license": "CC0", "bytes": out_glb.stat().st_size})
+        keep_existing = out_glb.is_file() and out_glb.stat().st_size > 256 and (
+            not force_procedural or not _is_procedural_glb(out_glb)
+        )
+        if keep_existing:
+            prev = existing_manifest.get(asset_id, {})
+            manifest_records.setdefault(
+                asset_id,
+                {
+                    "source": prev.get("source") or meta.get("source") or "CC0",
+                    "license": prev.get("license") or "CC0",
+                    "bytes": out_glb.stat().st_size,
+                },
+            )
             continue
         glb_bytes = generate_procedural_glb(asset_id, meta)
         out_glb.write_bytes(glb_bytes)
-        manifest_records[asset_id] = {"source": "AI-07 CC0 Low-Poly", "license": "CC0", "bytes": len(glb_bytes)}
+        prev = existing_manifest.get(asset_id, {})
+        manifest_records[asset_id] = {
+            "source": prev.get("source") or meta.get("source") or "AI-07 CC0 Low-Poly",
+            "license": "CC0",
+            "bytes": len(glb_bytes),
+        }
         generated += 1
 
     # Verify every single GLB is parseable by upstream().glb_stats

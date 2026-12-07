@@ -53,7 +53,16 @@ from .services import (
     engineering,
     DEFAULT_PROJECT,
 )
-from .integrations import dvc_publish, review_lock, label_config, label_sync, label_pull
+from .integrations import (
+    dvc_publish,
+    review_lock,
+    label_config,
+    label_sync,
+    label_pull,
+    label_credentials,
+    label_public_url,
+    label_login_cookies,
+)
 from fire_modeling.config import SceneConfig
 from fire_modeling.dataset import review, import_coco, import_unlabeled_images
 from fire_modeling.io import read_json, write_json, resolve_artifact
@@ -1360,6 +1369,7 @@ async def upload_coco(
     file: UploadFile | None = File(None),
     source_url: str = Form(""),
     license_note: str = Form(""),
+    real_scene: str = Form(""),
     user=Depends(current_user),
     db=Depends(db_session),
 ):
@@ -1369,6 +1379,9 @@ async def upload_coco(
 
     url = source_url.strip()
     note = license_note.strip()
+    scene_type = real_scene.strip()
+    if scene_type not in ("", "aerial", "indoor", "multiple", "outdoor", "negative"):
+        raise ValueError("真实场景类型不合法")
     has_file = bool(file and (file.filename or "").strip())
     run_name = None
     sampling = None
@@ -1449,6 +1462,8 @@ async def upload_coco(
         if isinstance(exc, (zipfile.BadZipFile, KeyError, OSError)):
             raise ValueError("无法读取 ZIP 或其内容，请检查压缩包格式与文件") from exc
         raise
+    if scene_type:
+        write_json(base / "dataset" / "real-scene-catalog.json", {"real_scene": scene_type})
     run = Run(
         id=id,
         project_id=project,
@@ -1462,6 +1477,8 @@ async def upload_coco(
         "license": note or "未登记（链接导入）",
         "import_format": import_format,
     }
+    if scene_type:
+        detail["real_scene"] = scene_type
     if sampling:
         detail["sampling"] = sampling
     db.add(run)
@@ -1608,15 +1625,55 @@ def events(project: str, user=Depends(current_user), db=Depends(db_session)):
     ]
 
 
+@app.get("/api/label-studio/launch")
+def launch_label_studio(
+    request: Request,
+    run_id: str | None = None,
+    user=Depends(current_user),
+    db=Depends(db_session),
+):
+    if require_login_enabled() and not user:
+        raise HTTPException(401, "请先登录工作台")
+    if user and normalize_role(user.role) not in REVIEWERS:
+        raise HTTPException(403, "当前角色无权访问标注工具")
+    target_path = "/"
+    if run_id:
+        run = scoped(db, Run, run_id, user)
+        link = db.get(Link, run.id)
+        if link and link.value.get("project_id"):
+            target_path = f"/projects/{link.value['project_id']}/data"
+    cookies = label_login_cookies(db)
+    destination = label_public_url(db, request.headers.get("host")).rstrip("/") + target_path
+    response = RedirectResponse(destination, status_code=302)
+    response.headers["Cache-Control"] = "no-store"
+    for name, value in cookies.items():
+        if value:
+            response.set_cookie(
+                name,
+                value,
+                httponly=(name == "sessionid"),
+                samesite="lax",
+                path="/",
+            )
+    return response
+
+
 @app.get("/api/settings")
-def settings(user=Depends(current_user), db=Depends(db_session)):
+def settings(request: Request, user=Depends(current_user), db=Depends(db_session)):
     config = label_config(db)
     worker = db.get(Setting, "worker_heartbeat")
     connected = bool(worker and time.time() - worker.value.get("at", 0) < 30)
+    creds = label_credentials()
+    label_info = {
+        "url": config.get("url"),
+        "public_url": label_public_url(db, request.headers.get("host")),
+        "service_username": creds["username"],
+        "configured": bool(config.get("token")),
+    }
     return {
         "database": "PostgreSQL" if engine.dialect.name == "postgresql" else "SQLite（本地开发）",
         "worker": {"online": connected, "last_seen": worker.value.get("at") if worker else None},
-        "label_studio": {"url": config.get("url"), "configured": bool(config.get("token"))},
+        "label_studio": label_info,
         "stacks": [
             {"name": n, "purpose": p, "status": s}
             for n, p, s in [
@@ -1635,6 +1692,20 @@ def settings(user=Depends(current_user), db=Depends(db_session)):
         "metrics_url": "/metrics",
         "docs_url": "/docs",
         "monitoring": {"prometheus": "http://localhost:9090", "grafana": "http://localhost:3001"},
+    }
+
+
+@app.get("/api/settings/label-studio/credentials")
+def label_studio_credentials(response: Response, user=Depends(current_user), db=Depends(db_session)):
+    if not user or normalize_role(user.role) not in ADMIN_ROLES:
+        raise HTTPException(403, "仅管理员可以查看服务凭据")
+    response.headers["Cache-Control"] = "no-store"
+    config = label_config(db)
+    creds = label_credentials()
+    return {
+        "username": creds["username"],
+        "password": creds["password"],
+        "token": config.get("token", ""),
     }
 
 

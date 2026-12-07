@@ -4,6 +4,7 @@ import {datasetScenes} from './datasetScenes'
 
 const props=defineProps<{samples:any[],sceneFor:(sample:any)=>string|null,active:string}>()
 const emit=defineEmits<{select:[type:string,source?:string],versions:[]}>()
+const unclassifiedRealCount=computed(()=>props.samples.filter(s=>s.route==='real'&&props.sceneFor(s)===null).length)
 const cards=computed(()=>{
  const groups=new Map<string,any[]>()
  for(const sample of props.samples){
@@ -15,13 +16,16 @@ const cards=computed(()=>{
  return datasetScenes.map(scene=>{
   const collection=groups.get(scene.id)??[]
   const all=collection.filter(sample=>sample.route==='physics')
-  const real=collection.filter(sample=>sample.route==='real'&&sample.review_status==='approved')
+  const realAll=collection.filter(sample=>sample.route==='real')
+  const real=realAll.filter(sample=>sample.review_status==='approved')
+  const realTotal=new Set(realAll.map(sample=>sample.source_file_sha256||sample.sha256)).size
   const realCount=new Set(real.map(sample=>sample.source_file_sha256||sample.sha256)).size
+  const realPending=Math.max(realTotal-realCount,0)
   const approved=all.filter(sample=>sample.review_status==='approved')
   const pending=all.filter(sample=>sample.review_status==='pending')
-  return {...scene,total:all.length,pending:pending.length,approved:approved.length,realCount,
-          realGroups:new Set(real.map(sample=>sample.group_id).filter(Boolean)).size,
-          batches:new Set(all.map(sample=>sample.run_id)).size,image:(approved[0]??pending[0])?.url}
+  return {...scene,total:all.length,pending:pending.length,approved:approved.length,realTotal,realCount,realPending,
+          realGroups:new Set(realAll.map(sample=>sample.group_id).filter(Boolean)).size,
+          batches:new Set(all.map(sample=>sample.run_id)).size,image:(approved[0]??pending[0]??realAll[0])?.url}
  })
 })
 </script>
@@ -35,12 +39,12 @@ const cards=computed(()=>{
    </div>
    <div class="button-row">
     <button v-if="active!=='all'" type="button" class="text-button" @click="emit('select','all')">清除筛选</button>
-    <button type="button" class="text-button" @click="emit('select','unclassified','real')">待归类真实图</button>
+    <button type="button" class="unclassified-pill" :class="{has:unclassifiedRealCount>0}" :aria-pressed="active==='unclassified'" @click="emit('select','unclassified','real')">待归类真实图 ({{unclassifiedRealCount}})</button>
     <button type="button" class="text-button" @click="emit('versions')">查看已发布版本</button>
    </div>
   </header>
   <div class="scene-library-grid">
-   <article v-for="card in cards" :key="card.id" :class="{'is-empty':!card.total&&!card.realCount}">
+   <article v-for="card in cards" :key="card.id" :class="{'is-empty':!card.total&&!card.realTotal}">
     <button type="button" :aria-pressed="active===card.id" @click="emit('select',card.id,'physics')">
     <img v-if="card.image" :src="card.image" alt="" loading="lazy">
     <span class="scene-library-caption">
@@ -51,8 +55,9 @@ const cards=computed(()=>{
     </span>
     </button>
     <button type="button" class="scene-library-real" @click="emit('select',card.id,'real')">
-     <strong>真实样本 {{card.realCount}} 张</strong>
-     <small>{{card.realGroups}} 个来源组</small>
+     <strong>真实样本 {{card.realTotal}} 张</strong>
+     <small v-if="card.realPending">已通过 {{card.realCount}} · 待审 {{card.realPending}}</small>
+     <small v-else>{{card.realGroups}} 个来源组</small>
     </button>
    </article>
   </div>
@@ -73,6 +78,9 @@ header{display:flex;justify-content:space-between;align-items:flex-end;flex-wrap
 .scene-library-grid article.is-empty>button:hover,.scene-library-grid article.is-empty>button[aria-pressed=true]{opacity:1}
 .scene-library-grid .scene-library-real{padding:7px 12px;gap:3px}
 .scene-library-grid button[aria-pressed=true]{border-color:var(--orange);background:var(--soft);box-shadow:0 0 0 1px rgba(217,72,15,.15)}
+.unclassified-pill{background:var(--surface);border:1px solid var(--line);border-radius:99px;padding:5px 12px;font-size:12.5px;color:var(--muted);transition:border-color var(--t-fast) var(--ease),background var(--t-fast) var(--ease),color var(--t-fast) var(--ease)}
+.unclassified-pill.has{border-color:#d8b892;color:var(--ink);font-weight:500}
+.unclassified-pill[aria-pressed=true]{border-color:var(--orange);background:var(--soft);color:var(--orange);font-weight:600}
 .scene-library-grid img{width:100%;height:88px;object-fit:cover;display:block}
 .scene-library-caption{display:grid;gap:3px;padding:10px 12px}
 small{color:var(--muted);font-variant-numeric:tabular-nums}

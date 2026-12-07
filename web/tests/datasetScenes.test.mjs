@@ -13,6 +13,10 @@ test('catalog separates physical scenes and preserves the aerial recipe',()=>{
  assert.equal(datasetScene({...aerialView,scene_type:'indoor'}),'indoor')
  assert.equal(datasetScene({...fire,scene_type:'outdoor'}),'outdoor')
  assert.equal(datasetScene({...fire,route:'real'}),null)
+ assert.equal(datasetScene({route:'real',real_scene:'outdoor',review_status:'pending',boxes:[],width:100,height:100}),'outdoor')
+ assert.equal(datasetScene({route:'real',real_scene:'multiple',review_status:'pending',boxes:[],width:100,height:100}),'multiple')
+ assert.equal(datasetScene({route:'real',real_scene:'multiple',review_status:'approved',boxes:[[0,0,10,10]],width:100,height:100}),null)
+ assert.equal(datasetScene({route:'real',real_scene:'outdoor',review_status:'approved',boxes:[],width:100,height:100}),null)
 })
 
 test('missing flame boxes are no-fire candidates only when simulation expects no fire',()=>{

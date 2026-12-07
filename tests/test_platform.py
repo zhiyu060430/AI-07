@@ -740,6 +740,32 @@ def test_import_blocks_zip_traversal_and_registers_real_source(client):
     assert r.status_code == 200 and r.json()["route"] == "real"
     assert client.get("/api/projects/ai07/overview").json()["real"] == 1
 
+    r_scene = client.post(
+        "/api/projects/ai07/import-coco",
+        files={"file": ("real-outdoor.zip", content.getvalue())},
+        data={
+            "source_url": "https://example.org/data2",
+            "license_note": "test-only authorized example",
+            "real_scene": "outdoor",
+        },
+    )
+    assert r_scene.status_code == 200
+    run_id = r_scene.json()["id"]
+    samples = client.get("/api/projects/ai07/samples").json()
+    imported = [item for item in samples if item["run_id"] == run_id]
+    assert len(imported) == 1 and imported[0]["real_scene"] == "outdoor"
+
+    r_bad = client.post(
+        "/api/projects/ai07/import-coco",
+        files={"file": ("real-bad.zip", content.getvalue())},
+        data={
+            "source_url": "https://example.org/data3",
+            "license_note": "test-only authorized example",
+            "real_scene": "invalid_scene",
+        },
+    )
+    assert r_bad.status_code == 400
+
 
 def test_import_coco_accepts_link_or_upload_but_not_neither(client):
     login(client)
