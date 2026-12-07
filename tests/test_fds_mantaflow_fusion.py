@@ -429,3 +429,53 @@ def test_match_emitter_to_fuels_attaches_to_burning_object_only():
         "bounds_m": [4.6, 5.4, 4.1, 4.9, 0.0, 1.1],
     }
     assert _match_emitter_to_fuels(floor_emitter, fuels) == []
+
+
+def test_smoke_layer_detection_ignores_single_plane_turbulent_dip():
+    arrays, coords = _synthetic_3d_fields(
+        peak_temp_c=380.0, soot_upper=0.002, add_obstruction=False
+    )
+    # Introduce a single-slice turbulent dip inside the upper hot smoke layer (~2.0m).
+    mid_k = int(np.argmin(np.abs(coords["z"] - 2.0)))
+    arrays["temperature_c"][:, :, mid_k] = 20.0
+    arrays["soot_kg_m3"][:, :, mid_k] = 0.0
+    feat = extract_frame_features(
+        arrays,
+        coords,
+        time_s=7.0,
+        hrr_kw=120.0,
+        peak_hrr_kw=150.0,
+        ambient_temp_c=20.0,
+        scene_type="indoor",
+    )
+    assert feat["smoke_layer_height_m"] is not None
+    assert feat["smoke_layer_height_m"] < 1.85
+
+
+def test_map_fds_to_mantaflow_smooths_transient_layer_height_spikes():
+    cfg = SceneConfig(scene_type="indoor", room_size_m=(4.0, 4.0, 3.0)).to_dict()
+    raw_heights = [2.75, 2.75, 2.75, 0.50, 0.65, 0.75, 1.75, 0.75, 0.75, 0.75]
+    frames = [
+        {
+            "time_s": i * 0.5,
+            "hrr_kw": 95.0,
+            "peak_temp_c": 220.0,
+            "mean_soot_kg_m3": 0.0002,
+            "mean_extinction_m_inv": 0.02,
+            "smoke_layer_height_m": h,
+            "room_height_m": 2.75,
+            "active_fires": [],
+            "fire_stage": "steady",
+            "hazard_level": "medium",
+        }
+        for i, h in enumerate(raw_heights)
+    ]
+    case = {"frames": frames, "summary": {"dominant_plume_tilt_xy": [0.0, 0.0]}}
+    dimmings = [
+        map_fds_to_mantaflow(f, case, cfg, weather="clear")["ambient_dimming_factor"]
+        for f in frames
+    ]
+    max_step = max(abs(b - a) for a, b in zip(dimmings, dimmings[1:]))
+    assert max_step < 0.08
+    # The single-frame 1.75m spike at index 6 should not cause a bright flash above neighbors.
+    assert dimmings[6] <= max(dimmings[5], dimmings[7]) + 0.02

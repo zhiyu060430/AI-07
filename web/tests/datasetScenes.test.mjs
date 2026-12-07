@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import {datasetScene} from '../src/components/datasetScenes.ts'
+import {datasetScene,sceneDatasetLabels} from '../src/components/datasetScenes.ts'
 
 test('catalog separates physical scenes and preserves the aerial recipe',()=>{
  const fire={route:'physics',expected_fire:true,boxes:[[10,10,30,30]]}
@@ -20,4 +20,11 @@ test('missing flame boxes are no-fire candidates only when simulation expects no
  assert.equal(datasetScene({...sample,expected_fire:false}),'negative')
  assert.equal(datasetScene({...sample,expected_fire:true}),'indoor')
  assert.equal(datasetScene({...sample,expected_fire:false,boxes:[[1,1,3,3]]}),null)
+})
+
+test('sceneDatasetLabels derives dataset scene labels for 3D scenes',()=>{
+ assert.deepEqual(sceneDatasetLabels({config:{scene_type:'indoor'}}),['室内近中景与遮挡'])
+ assert.deepEqual(sceneDatasetLabels({config:{scene_type:'outdoor',editor_scene:{viewpoints:['斜俯视']}}}),['无人机远景小火'])
+ assert.deepEqual(sceneDatasetLabels({config:{scene_type:'outdoor',editor_scene:{viewpoints:['斜俯视','侧视']}}}),['无人机远景小火','室外常规明火'])
+ assert.deepEqual(sceneDatasetLabels({config:{scene_type:'outdoor',editor_scene:{viewpoints:['斜俯视'],placements:[{ignition:true}]}}}),['室外多火点'])
 })

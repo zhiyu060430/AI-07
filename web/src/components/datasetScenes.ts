@@ -33,3 +33,32 @@ export function datasetScene(sample:any,target?:string) {
  }
  return null
 }
+
+const AERIAL_VIEWPOINTS = new Set(['斜俯视', '陡俯视'])
+
+export function sceneDatasetLabels(row: any): string[] {
+ const cfg = row?.config ?? {}
+ const sceneType = cfg.scene_type ?? (cfg.editor_scene?.scenario === '房间火灾' ? 'indoor' : 'outdoor')
+ const ids: string[] = []
+ if (sceneType === 'indoor') {
+  ids.push('indoor')
+ } else if (sceneType === 'outdoor') {
+  const editor = cfg.editor_scene ?? {}
+  const placements: any[] = Array.isArray(editor.placements) ? editor.placements : []
+  const fireCount = 1 + placements.filter(p => Boolean(p?.ignition)).length
+  if (fireCount > 1) {
+   ids.push('multiple')
+  } else {
+   const viewpoints: string[] = Array.isArray(editor.viewpoints) ? editor.viewpoints : []
+   if (viewpoints.length) {
+    for (const vp of viewpoints) {
+     const id = AERIAL_VIEWPOINTS.has(vp) ? 'aerial' : 'outdoor'
+     if (!ids.includes(id)) ids.push(id)
+    }
+   } else {
+    ids.push('outdoor')
+   }
+  }
+ }
+ return ids.map(id => datasetScenes.find(s => s.id === id)?.label ?? id)
+}

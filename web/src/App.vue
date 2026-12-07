@@ -51,12 +51,13 @@ const titles:Record<string,string>={members:'成员管理','scene-editor':'3D �
 const kickers:Record<string,string>={members:'TEAM',simulation:'SIMULATION',jobs:'JOBS',samples:'SAMPLES',versions:'RELEASES',evaluation:'EVALUATION',engineering:'SYSTEM','scene-editor':'3D STUDIO'}
 const subtitles:Record<string,string>={members:'管理项目成员与角色权限。','scene-editor':'配置 3D 场景与火源，直接进入写实渲染。',simulation:'从预设新建或选择场景，在 3D 编辑器完成仿真，再复用 FDS 物理场批量合成训练数据。',jobs:'查看任务队列、帧序列回放与执行日志。',samples:'检查候选框、人工审核并同步标注平台。',versions:'将已审核样本冻结为可追溯的数据版本并导出。',evaluation:'对比真实参照数据，量化分布与检测增益。',engineering:'查看计算引擎状态、服务健康度与外部工具集成。'}
 
-const sceneFilter=ref('all')
+const sceneFilter=ref('all'),batchRealScene=ref('')
 const versionScope=ref('batch'),versionScene=ref('aerial'),versionPreview=ref<any>(null),versionPreviewError=ref('')
 const versionPreviewRefresh=ref(0)
 let requestedSample=new URLSearchParams(location.search).get('sample')
 const reviewSampleLink=(run:string,sample:string)=>`/?${new URLSearchParams({project:project.value,run,sample})}#samples`
 const versionSceneName=(id:string)=>datasetScenes.find(scene=>scene.id===id)?.label??id
+const realSceneLabel=(id?:string)=>id==='negative'?'无火干扰':(datasetScenes.find(scene=>scene.id===id)?.label??'待归类')
 const runTargets=computed(()=>new Map(jobs.value.filter(job=>job.result?.run_id).map(job=>[job.result.run_id,job.payload.plan?.guided_from?.target])))
 const sceneFor=(sample:any)=>datasetScene(sample,runTargets.value.get(sample.run_id))
 const sceneSamples=computed(()=>sceneFilter.value==='all'?samples.value:samples.value.filter(s=>
@@ -64,6 +65,7 @@ const sceneSamples=computed(()=>sceneFilter.value==='all'?samples.value:samples.
  (sceneFilter.value==='unclassified'?s.route==='real'&&sceneFor(s)===null:sceneFor(s)===sceneFilter.value)))
 const filtered=computed(()=>sceneSamples.value.filter(s=>(!search.value||`${s.sample_id} ${s.run_name}`.toLowerCase().includes(search.value.toLowerCase()))&&(source.value==='all'||s.route===source.value)&&(reviewFilter.value==='all'||s.review_status===reviewFilter.value)&&(runFilter.value==='all'||s.run_id===runFilter.value)&&(qualityFilter.value==='all'||(qualityFilter.value==='pass'?s.quality?.auto_screen_pass===true:s.quality?.auto_screen_pass===false))))
 const pagedSamples=computed(()=>filtered.value.slice(0,samplePage.value*60))
+const filteredRealSamples=computed(()=>filtered.value.filter(s=>s.route==='real'))
 watch([search,source,reviewFilter,qualityFilter,runFilter,sceneFilter],()=>{samplePage.value=1})
 const runs=computed(()=>overview.value?.runs||[])
 const sceneRuns=computed(()=>{
@@ -207,6 +209,22 @@ async function saveReview(boxes:number[][],decision:string,timing?:{active_s:num
  if(result.label_studio?.connected)void syncLabels()
 }
 async function labelAction(action:string){await act(()=>api(`/runs/${runFilter.value}/label-studio/${action}`,'POST'),action==='pull'?'人工标签已导入':'候选任务已同步');await loadLabel()}
+async function applyBatchRealScene(){
+ if(!batchRealScene.value||!filteredRealSamples.value.length)return
+ const byRun=new Map<string,string[]>()
+ for(const s of filteredRealSamples.value){
+  if(!byRun.has(s.run_id))byRun.set(s.run_id,[])
+  byRun.get(s.run_id)!.push(s.sample_id)
+ }
+ const target=batchRealScene.value
+ const count=filteredRealSamples.value.length
+ await act(async()=>{
+  for(const [runId,sampleIds] of byRun){
+   await api(`/runs/${runId}/real-scene`,'POST',{sample_ids:sampleIds,real_scene:target})
+  }
+  return true
+ },`已将 ${count} 张真实样本归类为「${realSceneLabel(target)}」`)
+}
 async function evaluationAction(path:string,data:any){return await act(()=>api(path,'POST',data),'评价作业已提交，结果完成后自动显示')}
 watch([page,project,versionScope,versionScene,()=>versionForm.value.run_id,versionPreviewRefresh],async ([current,id,scope,scene,run],_,onCleanup)=>{
  let active=true
@@ -509,9 +527,10 @@ onUnmounted(()=>{window.removeEventListener('hashchange',syncFromHash);clearInte
       </div>
      </div>
      <div class="filter-bar"><label class="search-field"><Search :size="17"/><input v-model="search" aria-label="搜索样本" placeholder="搜索样本或批次"></label><select v-model="runFilter" aria-label="批次筛选"><option value="all">全部生成批次</option><option v-for="r in sceneRuns" :key="r.id" :value="r.id">{{r.name}}</option></select><select v-model="source" aria-label="来源筛选"><option value="all">全部来源</option><option value="physics">物理生成</option><option value="preview">程序预览</option><option value="real">真实导入</option></select><select v-model="reviewFilter" aria-label="审核筛选"><option value="all">全部审核状态</option><option value="pending">待审核</option><option value="approved">已通过</option><option value="rejected">已剔除</option></select><select v-model="qualityFilter" aria-label="质量筛选"><option value="all">全部质量状态</option><option value="pass">自动筛选通过</option><option value="issue">需检查质量</option></select><span class="result-count">{{filtered.length}}张样本</span></div>
+     <div v-if="filteredRealSamples.length" class="run-toolbar"><span><Layers :size="16"/>真实样本批量归类</span><select v-model="batchRealScene" aria-label="选择真实场景分类"><option value="" disabled>选择目标场景…</option><option v-for="scene in datasetScenes" :key="scene.id" :value="scene.id">{{scene.id==='negative'?'无火干扰':scene.label}}</option></select><button type="button" class="secondary small" :disabled="busy||!batchRealScene" @click="applyBatchRealScene">应用到当前 {{filteredRealSamples.length}} 张真实图</button></div>
      <div v-if="runFilter!=='all'" class="run-toolbar"><span><ScanLine :size="17"/>批次操作</span><button class="text-button" :disabled="busy" @click="act(()=>api(`/runs/${runFilter}/quality`,'POST'),'结构质检已重新计算')">重新质检</button><button class="text-button" :disabled="busy" @click="reviewNext">页内连续审核</button><button class="text-button" :disabled="labelBusy" @click="syncLabels">{{labelBusy?'后台同步中…':labelState?.connected?'重试/同步Label Studio':'连接并同步Label Studio'}}</button><button class="text-button" :disabled="busy||labelBusy||!labelState?.connected" @click="labelAction('pull')">回导外部人工标签</button><button v-if="canBuild" class="text-button danger-link" :disabled="busy" @click="askDeleteRun(runFilter)"><Trash2 :size="14"/>删除批次</button></div>
      <details v-if="runFilter!=='all'" class="integration-details"><summary>Label Studio 同步状态</summary><p class="context-note">直接在本页框选、修订并审核，只需平台登录。{{labelState?.connected?'Label Studio已连接；待同步 '+labelState.pending_sync+' 条审核记录。':'连接后，页内审核将通过后台接口同步到Label Studio。'}}<a v-if="labelState?.url&&localTools" :href="labelState.url" target="_blank" rel="noreferrer">完整工具（可选）</a><span v-if="labelState?.connected&&localTools">，完整工具需用 Label Studio 服务账号单独登录（账号见部署文档）</span><span v-if="labelState?.url&&!localTools">完整 Label Studio 只监听本机，远程成员请用本页审核；同步由后台完成，不影响审核结果。</span></p></details><p v-if="labelError" class="message error" role="alert">{{labelError}}</p>
-     <div class="sample-gallery"><article class="sample-tile" v-for="s in pagedSamples" :key="s.run_id+s.sample_id"><button class="sample-visual" @click="openSample(s)"><img :src="s.url" :alt="s.sample_id" loading="lazy"><svg :viewBox="`0 0 ${s.width} ${s.height}`" class="candidate-overlay" aria-hidden="true"><rect v-for="(b,i) in s.boxes" :key="i" :x="b[0]" :y="b[1]" :width="b[2]-b[0]" :height="b[3]-b[1]"/></svg><span class="image-badge">{{s.source==='diffusion'?'SD增强':sn[s.route]}}</span><span class="image-action"><ScanLine :size="16"/>检查与编辑</span></button><div class="sample-caption"><div><strong>{{s.sample_id}}</strong><span>{{s.width}} × {{s.height}} · {{s.boxes.length}}个候选框</span></div><span class="badge" :class="s.review_status">{{sn[s.review_status]}}</span></div><div class="sample-id"><span class="quality-dot" :class="{pass:s.quality?.auto_screen_pass}"></span>{{s.quality?(s.quality.auto_screen_pass===false?'需检查质量或候选框':s.quality.structural_pass?'结构质检通过':'结构质检有问题'):'尚无质检记录'}}</div></article></div><div v-if="pagedSamples.length<filtered.length" class="gallery-more"><button class="secondary" @click="samplePage++">加载更多（已显示 {{pagedSamples.length}} / {{filtered.length}} 张）</button></div><div v-if="!filtered.length" class="empty-state"><Images :size="36"/><h2>暂无符合条件的样本</h2><p>调整筛选条件或导入数据。</p></div>
+     <div class="sample-gallery"><article class="sample-tile" v-for="s in pagedSamples" :key="s.run_id+s.sample_id"><button class="sample-visual" @click="openSample(s)"><img :src="s.url" :alt="s.sample_id" loading="lazy"><svg :viewBox="`0 0 ${s.width} ${s.height}`" class="candidate-overlay" aria-hidden="true"><rect v-for="(b,i) in s.boxes" :key="i" :x="b[0]" :y="b[1]" :width="b[2]-b[0]" :height="b[3]-b[1]"/></svg><span class="image-badge">{{s.source==='diffusion'?'SD增强':sn[s.route]}}</span><span class="image-action"><ScanLine :size="16"/>检查与编辑</span></button><div class="sample-caption"><div><strong>{{s.sample_id}}</strong><span>{{s.width}} × {{s.height}} · {{s.boxes.length}}个候选框</span></div><span class="badge" :class="s.review_status">{{sn[s.review_status]}}</span></div><div class="sample-id"><span class="quality-dot" :class="{pass:s.quality?.auto_screen_pass}"></span>{{s.quality?(s.quality.auto_screen_pass===false?'需检查质量或候选框':s.quality.structural_pass?'结构质检通过':'结构质检有问题'):'尚无质检记录'}}<template v-if="s.route==='real'"> · {{realSceneLabel(s.real_scene)}}</template></div></article></div><div v-if="pagedSamples.length<filtered.length" class="gallery-more"><button class="secondary" @click="samplePage++">加载更多（已显示 {{pagedSamples.length}} / {{filtered.length}} 张）</button></div><div v-if="!filtered.length" class="empty-state"><Images :size="36"/><h2>暂无符合条件的样本</h2><p>调整筛选条件或导入数据。</p></div>
     </template>
 
     <template v-else-if="page==='versions'">

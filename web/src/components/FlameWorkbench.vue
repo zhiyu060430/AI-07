@@ -2,6 +2,7 @@
 import {computed,onMounted,onUnmounted,ref,watch} from 'vue'
 import {ArrowRight,Box,Check,ChevronDown,Layers,Plus,RefreshCw,Search,SlidersHorizontal,Sparkles,Trash2,X} from 'lucide-vue-next'
 import {api,statusNames,time} from '../api'
+import {sceneDatasetLabels} from './datasetScenes'
 import {formatDimension,getAllSceneThumbnails,removeSceneThumbnail,subscribeSceneThumbnails,type SceneThumbnail} from './sceneThumbnails'
 import roomCover from '../assets/preset-covers/room.jpg'
 import forestCover from '../assets/preset-covers/forest.jpg'
@@ -93,8 +94,10 @@ function sceneCardInfo(row:any){
  const thumbLabel=fdsFrameUrl?'仿真帧':cached?.dataUrl?'3D 快照':'模板示意'
  const statusKind=readySources.length?'ready':runningJob?'running':'idle'
  const statusText=readySources.length?`FDS 就绪 (${readySources.length})`:runningJob?'仿真中…':'待仿真'
- return {scenario,rev,fdsCount:readySources.length,thumbUrl,thumbKind,thumbLabel,statusKind,statusText}
+ const datasetLabel=sceneDatasetLabels(row).join(' / ')
+ return {scenario,rev,fdsCount:readySources.length,thumbUrl,thumbKind,thumbLabel,statusKind,statusText,datasetLabel}
 }
+const selectedSceneDatasetLabel=computed(()=>scene.value?sceneDatasetLabels(scene.value).join(' / '):'')
 
 const templateCategories=computed(()=>{
  const set=new Set(templates.value.map(t=>t.base_scenario).filter(Boolean))
@@ -348,7 +351,7 @@ onUnmounted(()=>{
         <span class="scene-rev">v{{sceneCardInfo(row).rev}}</span>
        </div>
        <div class="scene-card-foot">
-        <span class="scene-scenario-label">{{sceneCardInfo(row).scenario}}</span>
+        <span class="scene-scenario-label">{{sceneCardInfo(row).scenario}}<template v-if="sceneCardInfo(row).datasetLabel"> · {{sceneCardInfo(row).datasetLabel}}</template></span>
         <div class="scene-card-actions">
          <a class="scene-quick-edit" :href="editorUrl(null,{reference_mode:'independent'},row.id)" @click.stop>编辑 <ArrowRight :size="12"/></a>
          <button v-if="canBuild" type="button" class="scene-card-del" aria-label="删除场景" title="删除场景" @click.stop="askDeleteScene(row)"><Trash2 :size="13"/></button>
@@ -364,6 +367,7 @@ onUnmounted(()=>{
        <span class="selected-kicker">当前选中场景</span>
        <strong>{{scene.name}}</strong>
        <span v-if="scene.config.editor_scene" class="rev-tag">第 {{scene.config.editor_scene.revision}} 版</span>
+       <span v-if="selectedSceneDatasetLabel" class="rev-tag" title="系统根据场景位置、机位与火点数自动归入的数据集场景">数据集归类：{{selectedSceneDatasetLabel}}</span>
       </div>
       <div class="actions">
        <a class="primary editor-launch" :href="editorUrl(null,{reference_mode:'independent'})"><Box :size="15"/>进入 3D 场景编辑器 <ArrowRight :size="15"/></a>

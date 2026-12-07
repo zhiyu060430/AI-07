@@ -74,6 +74,41 @@ def review(
     write_json(path, data)
 
 
+def set_real_scene_batch(root: Path, sample_ids: list[str], scene_type: str) -> int:
+    """Batch-assign `real_scene` for real samples without altering review status or boxes."""
+    if scene_type not in ("", "aerial", "indoor", "multiple", "outdoor", "negative"):
+        raise ValueError("真实场景类型不合法")
+    if not sample_ids:
+        raise ValueError("请选择至少一张真实样本")
+    manifest = ready_manifest(root)
+    by_id = {s["sample_id"]: s for s in manifest["samples"]}
+    unique_ids = list(dict.fromkeys(sample_ids))
+    for sid in unique_ids:
+        sample = by_id.get(sid)
+        if sample is None:
+            raise ValueError("Unknown sample ID")
+        if sample["source"] != "real":
+            raise ValueError("仅真实数据样本支持设置真实场景")
+    reviews_path = root / "reviews.json"
+    if reviews_path.exists():
+        data = read_json(reviews_path)
+        changed = False
+        for sid in unique_ids:
+            if sid in data.get("current", {}):
+                data["current"][sid]["real_scene"] = scene_type
+                changed = True
+        if changed:
+            write_json(reviews_path, data)
+    catalog_path = root / "real-scene-catalog.json"
+    catalog = read_json(catalog_path) if catalog_path.is_file() else {}
+    samples_map = dict(catalog.get("samples") or {})
+    for sid in unique_ids:
+        samples_map[sid] = scene_type
+    catalog["samples"] = samples_map
+    write_json(catalog_path, catalog)
+    return len(unique_ids)
+
+
 def split_groups(samples: list[dict], seed: int = 42, *, require_all=False) -> dict[str, str]:
     assignment = {}
     for group in sorted({s["group_id"] for s in samples}):

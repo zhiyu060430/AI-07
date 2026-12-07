@@ -586,6 +586,37 @@ def review_sample(id: str, data: dict, user=Depends(current_user), db=Depends(db
     return {"ok": True}
 
 
+@app.post("/api/runs/{id}/real-scene")
+def batch_real_scene(id: str, data: dict, user=Depends(current_user), db=Depends(db_session)):
+    run = scoped(db, Run, id, user, True, REVIEWERS)
+    if run.route != "real":
+        raise ValueError("仅真实数据批次支持批量设置真实场景")
+    sample_ids = data.get("sample_ids")
+    scene_type = data.get("real_scene")
+    if (
+        not isinstance(sample_ids, list)
+        or not sample_ids
+        or any(not isinstance(sid, str) for sid in sample_ids)
+        or not isinstance(scene_type, str)
+    ):
+        raise ValueError("请提供有效的样本列表与真实场景类型")
+    from fire_modeling.dataset import set_real_scene_batch
+
+    with review_lock:
+        updated = set_real_scene_batch(root_for(run), sample_ids, scene_type)
+    audit(
+        db,
+        run.project_id,
+        user.username,
+        "批量归类真实场景",
+        run=run.id,
+        real_scene=scene_type,
+        count=updated,
+    )
+    db.commit()
+    return {"ok": True, "updated": updated, "real_scene": scene_type}
+
+
 @app.get("/api/projects/{project}/timing")
 def timing_stats(project: str, user=Depends(current_user), db=Depends(db_session)):
     scoped_projects = db.scalars(select(Run).where(Run.project_id == project))

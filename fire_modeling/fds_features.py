@@ -145,11 +145,32 @@ def _smoke_layer_metrics(
     if scene_type == "indoor" and (max_rise >= 10.0 or max_soot_plane >= 1e-5):
         t_thresh = 0.15 * max_rise if max_rise >= 10.0 else float("inf")
         s_thresh = 0.15 * max_soot_plane if max_soot_plane >= 1e-5 else float("inf")
+
+        def _in_layer(k: int) -> bool:
+            return temp_rise[k] >= t_thresh or soot_profile[k] >= s_thresh
+
         # Scan from highest fluid layer downward (skipping solid ceiling slabs).
         idx = top_fluid
-        while idx > 0 and (temp_rise[idx] >= t_thresh or soot_profile[idx] >= s_thresh):
+        while idx > 0 and (
+            _in_layer(idx) or (z[idx] >= 0.5 * room_height and _in_layer(idx - 1))
+        ):
             idx -= 1
-        layer_height = float(z[min(idx + 1, top_fluid)])
+        if idx == 0 and _in_layer(0):
+            layer_height = float(z[0])
+        elif idx < top_fluid:
+            # Linearly interpolate crossing between z[idx] and z[idx + 1] for continuous descent.
+            frac = 0.0
+            if math.isfinite(t_thresh) and temp_rise[idx + 1] >= t_thresh:
+                denom = max(float(temp_rise[idx + 1] - temp_rise[idx]), 1e-9)
+                frac = max(frac, float(np.clip((temp_rise[idx + 1] - t_thresh) / denom, 0.0, 1.0)))
+            if math.isfinite(s_thresh) and soot_profile[idx + 1] >= s_thresh:
+                denom = max(float(soot_profile[idx + 1] - soot_profile[idx]), 1e-12)
+                frac = max(
+                    frac, float(np.clip((soot_profile[idx + 1] - s_thresh) / denom, 0.0, 1.0))
+                )
+            layer_height = float(z[idx + 1] - frac * (z[idx + 1] - z[idx]))
+        else:
+            layer_height = float(z[top_fluid])
 
     upper_mask = (z >= layer_height - 1e-6) & has_fluid
     upper_temp = float(temp_profile[upper_mask].mean()) if upper_mask.any() else ambient_temp_c
@@ -512,6 +533,45 @@ def _track_case_emitters(
     return tracked
 
 
+def _smooth_temporal_smoke_metrics(
+    frame_feature: dict,
+    case_features: dict | None,
+    *,
+    sigma_s: float = 1.5,
+) -> tuple[float | None, float]:
+    """Gaussian-smooth smoke layer height & extinction over time to prevent frame-to-frame flicker."""
+    raw_layer_h = frame_feature.get("smoke_layer_height_m")
+    raw_ext = max(0.0, float(frame_feature.get("mean_extinction_m_inv", 0.0)))
+    all_frames = (case_features or {}).get("frames") or []
+    t_cur = frame_feature.get("time_s")
+    if len(all_frames) <= 1 or t_cur is None:
+        return (float(raw_layer_h) if raw_layer_h is not None else None), raw_ext
+
+    t0 = float(t_cur)
+    ext_num, ext_den = 0.0, 0.0
+    lh_num, lh_den = 0.0, 0.0
+    for f in all_frames:
+        tf = f.get("time_s")
+        if tf is None:
+            continue
+        w = math.exp(-0.5 * ((float(tf) - t0) / max(sigma_s, 1e-3)) ** 2)
+        ext_num += w * max(0.0, float(f.get("mean_extinction_m_inv", 0.0)))
+        ext_den += w
+        fh = f.get("smoke_layer_height_m")
+        if fh is not None:
+            lh_num += w * float(fh)
+            lh_den += w
+
+    smoothed_ext = ext_num / ext_den if ext_den > 0 else raw_ext
+    if raw_layer_h is None:
+        smoothed_lh = None
+    elif lh_den > 0:
+        smoothed_lh = lh_num / lh_den
+    else:
+        smoothed_lh = float(raw_layer_h)
+    return smoothed_lh, smoothed_ext
+
+
 def map_fds_to_mantaflow(
     frame_feature: dict,
     case_features: dict | None,
@@ -527,8 +587,7 @@ def map_fds_to_mantaflow(
     hrr_kw = max(0.0, float(frame_feature.get("hrr_kw", 0.0)))
     peak_temp_c = float(frame_feature.get("peak_temp_c", 20.0))
     mean_soot = max(0.0, float(frame_feature.get("mean_soot_kg_m3", 0.0)))
-    extinction = max(0.0, float(frame_feature.get("mean_extinction_m_inv", 0.0)))
-    layer_h = frame_feature.get("smoke_layer_height_m")
+    layer_h, extinction = _smooth_temporal_smoke_metrics(frame_feature, case_features)
     room_ceiling_z = float(frame_feature.get("room_height_m") or lz)
 
     # Build emitter list from FDS active fire regions (or fallback to burner if zero/incipient).

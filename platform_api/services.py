@@ -137,11 +137,13 @@ def sample_views(run):
     samples = []
     config = manifest.get("config") or {}
     scene_catalog = root / "real-scene-catalog.json"
-    real_scene_default = (
-        read_json(scene_catalog).get("real_scene")
+    catalog_data = (
+        read_json(scene_catalog)
         if run.route == "real" and scene_catalog.is_file()
-        else None
+        else {}
     )
+    real_scene_default = catalog_data.get("real_scene")
+    real_scene_overrides = catalog_data.get("samples") or {}
     source_configs = {
         source["id"]: source["config"]
         for source in manifest.get("source_cases", [])
@@ -159,7 +161,9 @@ def sample_views(run):
                 "run_name": run.name,
                 "route": run.route,
                 "scene_type": case.get("scene_type"),
-                "real_scene": (r or {}).get("real_scene", real_scene_default),
+                "real_scene": (r or {}).get(
+                    "real_scene", real_scene_overrides.get(s["sample_id"], real_scene_default)
+                ),
                 "fire_source_count": 1 + sum(bool(p.get("ignition")) for p in placements)
                 if case
                 else None,

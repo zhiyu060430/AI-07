@@ -219,3 +219,60 @@ def test_simulation_stage_plan_has_no_blender(tmp_path, monkeypatch):
         }
     )
     assert [stage for stage, _, _ in plan] == ["physics"]
+
+
+def test_batch_real_scene_updates_pending_and_reviewed_without_changing_decision(client):
+    from PIL import Image
+    from platform_api import app as web_app
+    from platform_api.db import Run
+    from fire_modeling.dataset import review
+    from fire_modeling.io import sha256, write_json
+
+    login(client)
+    run_id = "r" * 24
+    run_dir = web_app.ROOT / "artifacts/runs" / run_id
+    (run_dir / "images").mkdir(parents=True, exist_ok=True)
+    samples = []
+    for idx in range(2):
+        img_path = run_dir / "images" / f"s{idx}.png"
+        Image.new("RGB", (64, 64), (idx * 40, 10, 10)).save(img_path)
+        samples.append(
+            {
+                "sample_id": f"s{idx}",
+                "source": "real",
+                "image": f"images/s{idx}.png",
+                "sha256": sha256(img_path),
+                "width": 64,
+                "height": 64,
+                "boxes": [[10, 10, 30, 30]],
+                "expected_fire": True,
+                "group_id": "g1",
+            }
+        )
+    write_json(
+        run_dir / "manifest.json",
+        {"schema": "ai07.dataset.v1", "status": "imported_pending_review", "samples": samples},
+    )
+    review(run_dir, "s0", "tester", decision="approved", scene_type="outdoor")
+    with client.factory.begin() as db:
+        db.add(
+            Run(
+                id=run_id,
+                project_id="ai07",
+                name="实拍批次",
+                route="real",
+                relative_path=f"artifacts/runs/{run_id}",
+            )
+        )
+
+    res = client.post(
+        f"/api/runs/{run_id}/real-scene",
+        json={"sample_ids": ["s0", "s1"], "real_scene": "aerial"},
+    )
+    assert res.status_code == 200 and res.json()["updated"] == 2
+    listed = client.get("/api/projects/ai07/samples").json()
+    by_id = {row["sample_id"]: row for row in listed if row["run_id"] == run_id}
+    assert by_id["s0"]["real_scene"] == "aerial"
+    assert by_id["s0"]["review_status"] == "approved"
+    assert by_id["s1"]["real_scene"] == "aerial"
+    assert by_id["s1"]["review_status"] == "pending"
