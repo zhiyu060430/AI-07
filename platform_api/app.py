@@ -1362,6 +1362,184 @@ def delete_version(id: str, user=Depends(current_user), db=Depends(db_session)):
     return {"deleted": True, "id": id}
 
 
+def _env_int(name: str, default: int) -> int:
+    raw = os.getenv(name, "").strip()
+    if not raw:
+        return default
+    try:
+        value = int(raw)
+    except ValueError:
+        return default
+    return value if value > 0 else default
+
+
+def _upload_limits() -> dict[str, int]:
+    return {
+        "local_zip_mb": _env_int("AI07_MAX_LOCAL_ZIP_MB", 2048),
+        "remote_zip_mb": _env_int("AI07_MAX_REMOTE_ZIP_MB", 95),
+        "coco_zip_mb": _env_int("AI07_MAX_COCO_ZIP_MB", 2048),
+        "unpack_mb": _env_int("AI07_MAX_UNPACK_MB", 4096),
+        "max_files": _env_int("AI07_MAX_IMPORT_FILES", 10000),
+        "chunk_mb": _env_int("AI07_UPLOAD_CHUNK_MB", 8),
+    }
+
+
+def _is_local_import(request: Request) -> bool:
+    loopback = {"localhost", "127.0.0.1", "::1"}
+    forwarded_host = request.headers.get("x-forwarded-host")
+    return request.url.hostname in loopback and (
+        not forwarded_host or urlsplit("//" + forwarded_host).hostname in loopback
+    )
+
+
+def _chunk_dir(upload_id: str) -> Path:
+    if not re.fullmatch(r"[A-Za-z0-9_-]{8,64}", upload_id):
+        raise ValueError("非法的上传会话 ID")
+    chunks_root = (ROOT / "artifacts/platform/imports/chunks").resolve()
+    target = (chunks_root / upload_id).resolve()
+    if not target.is_relative_to(chunks_root):
+        raise ValueError("非法的上传会话路径")
+    return target
+
+
+def _extract_and_import_zip(
+    zip_source,
+    base: Path,
+    id: str,
+    filename: str,
+    file_size: int | None,
+    url: str,
+    note: str,
+    local_import: bool,
+    limits: dict[str, int],
+) -> tuple[dict, str, str, str, str]:
+    unpack = base / "unpack"
+    unpack.mkdir(parents=True, exist_ok=True)
+    max_unpack_bytes = limits["unpack_mb"] * 1024 * 1024
+    max_files = limits["max_files"]
+    with zipfile.ZipFile(zip_source) as z:
+        infos = z.infolist()
+        if sum(i.file_size for i in infos) > max_unpack_bytes or len(infos) > max_files:
+            raise ValueError("解压尺寸或文件数量超出限制")
+        unpack_root = unpack.resolve()
+        for item in infos:
+            dest = (unpack / item.filename.replace("\\", "/")).resolve()
+            if not dest.is_relative_to(unpack_root) or item.flag_bits & 1:
+                raise ValueError("压缩包包含非法路径或加密文件")
+            if item.is_dir():
+                continue
+            dest.parent.mkdir(parents=True, exist_ok=True)
+            with z.open(item) as source, dest.open("xb") as target:
+                shutil.copyfileobj(source, target)
+    run_name = (filename or "")[:80] or "真实数据导入"
+    if (unpack / "coco.json").is_file():
+        coco_limit = (
+            limits["coco_zip_mb"]
+            if local_import
+            else min(limits["coco_zip_mb"], limits["remote_zip_mb"])
+        )
+        if file_size is not None and file_size > coco_limit * 1024 * 1024:
+            raise ValueError(f"COCO ZIP 不超过 {coco_limit} MB")
+        if not url or not note:
+            raise ValueError("上传 COCO ZIP 时请填写原始来源链接和授权说明")
+        import_format = "coco"
+        report = import_coco(
+            unpack / "images",
+            unpack / "coco.json",
+            base / "dataset",
+            "real_" + id,
+            url,
+            note,
+        )
+    elif any(unpack.rglob("coco.json")):
+        raise ValueError("COCO ZIP 的 coco.json 与 images 目录需位于压缩包根目录")
+    else:
+        if not local_import:
+            raise HTTPException(403, "私有图片 ZIP 请在本机平台导入")
+        import_format = "image_zip"
+        url = url or f"本地图片 ZIP · {run_name}"
+        note = note or "本地私有数据"
+        report = import_unlabeled_images(unpack, base / "dataset", "real_" + id, url, note)
+    return report, run_name, url, note, import_format
+
+
+def _assemble_and_import_chunks(
+    stage_dir: Path,
+    meta: dict,
+    base: Path,
+    id: str,
+    local_import: bool,
+    limits: dict[str, int],
+) -> tuple[dict, str, str, str, str]:
+    archive = base / "archive.zip"
+    base.mkdir(parents=True, exist_ok=True)
+    written = 0
+    with archive.open("wb") as out:
+        for index in range(meta["total_chunks"]):
+            part = stage_dir / f"chunk_{index:06d}.bin"
+            if not part.is_file():
+                raise ValueError(f"缺少分片 {index + 1}/{meta['total_chunks']}，请重试上传")
+            with part.open("rb") as src:
+                while buf := src.read(1024 * 1024):
+                    out.write(buf)
+                    written += len(buf)
+    if written != meta["total_size"]:
+        raise ValueError("合并后的压缩包大小与预期不一致，请重新上传")
+    try:
+        return _extract_and_import_zip(
+            archive,
+            base,
+            id,
+            meta["filename"],
+            meta["total_size"],
+            meta.get("source_url", ""),
+            meta.get("license_note", ""),
+            local_import,
+            limits,
+        )
+    finally:
+        archive.unlink(missing_ok=True)
+
+
+def _record_imported_run(
+    db,
+    project: str,
+    user,
+    id: str,
+    base: Path,
+    run_name: str,
+    report: dict,
+    url: str,
+    note: str,
+    import_format: str,
+    scene_type: str,
+    sampling=None,
+) -> dict:
+    if scene_type:
+        write_json(base / "dataset" / "real-scene-catalog.json", {"real_scene": scene_type})
+    run = Run(
+        id=id,
+        project_id=project,
+        name=run_name or "真实数据链接导入",
+        relative_path=(base / "dataset").relative_to(ROOT).as_posix(),
+        route="real",
+    )
+    detail = {
+        "count": report["samples"],
+        "source": url,
+        "license": note or "未登记（链接导入）",
+        "import_format": import_format,
+    }
+    if scene_type:
+        detail["real_scene"] = scene_type
+    if sampling:
+        detail["sampling"] = sampling
+    db.add(run)
+    audit(db, project, user.username, "导入真实数据", **detail)
+    db.commit()
+    return {**run_view(run), "sampling": sampling}
+
+
 @app.post("/api/projects/{project}/import-coco")
 async def upload_coco(
     project: str,
@@ -1386,13 +1564,10 @@ async def upload_coco(
     run_name = None
     sampling = None
     import_format = "coco"
-    loopback = {"localhost", "127.0.0.1", "::1"}
-    forwarded_host = request.headers.get("x-forwarded-host")
-    local_import = request.url.hostname in loopback and (
-        not forwarded_host or urlsplit("//" + forwarded_host).hostname in loopback
-    )
+    local_import = _is_local_import(request)
+    limits = _upload_limits()
     if has_file:
-        limit = 100 if local_import else 50
+        limit = limits["local_zip_mb"] if local_import else limits["remote_zip_mb"]
         if file.size is not None and file.size > limit * 1024 * 1024:
             raise ValueError(f"单个 ZIP 不超过 {limit} MB")
     elif not url:
@@ -1403,35 +1578,18 @@ async def upload_coco(
     unpack.mkdir(parents=True)
     try:
         if has_file:
-            with zipfile.ZipFile(file.file) as z:
-                if (
-                    sum(i.file_size for i in z.infolist()) > 150 * 1024 * 1024
-                    or len(z.infolist()) > 3000
-                ):
-                    raise ValueError("解压尺寸或文件数量超出限制")
-                for item in z.infolist():
-                    dest = (unpack / item.filename.replace("\\", "/")).resolve()
-                    if not dest.is_relative_to(unpack.resolve()) or item.flag_bits & 1:
-                        raise ValueError("压缩包包含非法路径或加密文件")
-                    if item.is_dir():
-                        continue
-                    dest.parent.mkdir(parents=True, exist_ok=True)
-                    with z.open(item) as source, dest.open("xb") as target:
-                        shutil.copyfileobj(source, target)
-            run_name = (file.filename or "")[:80] or "真实数据导入"
-            if (unpack / "coco.json").is_file():
-                if file.size is not None and file.size > 50 * 1024 * 1024:
-                    raise ValueError("COCO ZIP 不超过 50 MB")
-                if not url or not note:
-                    raise ValueError("上传 COCO ZIP 时请填写原始来源链接和授权说明")
-            elif any(unpack.rglob("coco.json")):
-                raise ValueError("COCO ZIP 的 coco.json 与 images 目录需位于压缩包根目录")
-            else:
-                if not local_import:
-                    raise HTTPException(403, "私有图片 ZIP 请在本机平台导入")
-                import_format = "image_zip"
-                url = url or f"本地图片 ZIP · {run_name}"
-                note = note or "本地私有数据"
+            report, run_name, url, note, import_format = await asyncio.to_thread(
+                _extract_and_import_zip,
+                file.file,
+                base,
+                id,
+                file.filename or "",
+                file.size,
+                url,
+                note,
+                local_import,
+                limits,
+            )
         else:
             resolved, archive, run_name = await asyncio.to_thread(
                 remote_import.fetch_remote_archive, url, base
@@ -1443,12 +1601,8 @@ async def upload_coco(
                     archive.unlink()
                 except OSError:
                     pass
-        if import_format == "image_zip":
             report = await asyncio.to_thread(
-                import_unlabeled_images, unpack, base / "dataset", "real_" + id, url, note
-            )
-        else:
-            report = import_coco(
+                import_coco,
                 unpack / "images",
                 unpack / "coco.json",
                 base / "dataset",
@@ -1462,29 +1616,203 @@ async def upload_coco(
         if isinstance(exc, (zipfile.BadZipFile, KeyError, OSError)):
             raise ValueError("无法读取 ZIP 或其内容，请检查压缩包格式与文件") from exc
         raise
-    if scene_type:
-        write_json(base / "dataset" / "real-scene-catalog.json", {"real_scene": scene_type})
-    run = Run(
-        id=id,
-        project_id=project,
-        name=run_name or "真实数据链接导入",
-        relative_path=(base / "dataset").relative_to(ROOT).as_posix(),
-        route="real",
+    return _record_imported_run(
+        db,
+        project,
+        user,
+        id,
+        base,
+        run_name,
+        report,
+        url,
+        note,
+        import_format,
+        scene_type,
+        sampling,
     )
-    detail = {
-        "count": report["samples"],
-        "source": url,
-        "license": note or "未登记（链接导入）",
-        "import_format": import_format,
+
+
+@app.post("/api/projects/{project}/import-coco/init")
+async def init_chunked_import(
+    project: str,
+    request: Request,
+    payload: dict,
+    user=Depends(current_user),
+    db=Depends(db_session),
+):
+    access(db, user, project, True, BUILDERS)
+    limits = _upload_limits()
+    local_import = _is_local_import(request)
+    filename = str(payload.get("filename") or "").strip()
+    if not filename.lower().endswith(".zip"):
+        raise ValueError("请上传 .zip 格式压缩包")
+    try:
+        total_size = int(payload.get("total_size") or 0)
+        chunk_size = int(payload.get("chunk_size") or limits["chunk_mb"] * 1024 * 1024)
+        total_chunks = int(payload.get("total_chunks") or 0)
+    except (TypeError, ValueError) as exc:
+        raise ValueError("分片参数不合法") from exc
+    max_mb = limits["local_zip_mb"] if local_import else limits["remote_zip_mb"]
+    max_chunk_bytes = limits["chunk_mb"] * 1024 * 1024
+    if total_size <= 0 or total_size > max_mb * 1024 * 1024:
+        raise ValueError(f"单个 ZIP 大小须在 1 字节至 {max_mb} MB 之间")
+    if chunk_size <= 0 or chunk_size > max_chunk_bytes:
+        raise ValueError(f"分片大小须在 1 字节至 {limits['chunk_mb']} MB 之间")
+    if total_chunks != math.ceil(total_size / chunk_size):
+        raise ValueError("分片总数与文件大小不匹配")
+    scene_type = str(payload.get("real_scene") or "").strip()
+    if scene_type not in ("", "aerial", "indoor", "multiple", "outdoor", "negative"):
+        raise ValueError("真实场景类型不合法")
+    url = str(payload.get("source_url") or "").strip()
+    note = str(payload.get("license_note") or "").strip()
+    fingerprint = f"{project}:{user.username}:{filename}:{total_size}:{chunk_size}"
+    upload_id = hashlib.sha256(fingerprint.encode("utf-8")).hexdigest()[:24]
+    stage_dir = _chunk_dir(upload_id)
+    stage_dir.mkdir(parents=True, exist_ok=True)
+    meta_path = stage_dir / "meta.json"
+    uploaded_chunks: list[int] = []
+    if meta_path.is_file():
+        existing = read_json(meta_path)
+        if (
+            existing.get("project") == project
+            and existing.get("username") == user.username
+            and existing.get("total_size") == total_size
+            and existing.get("chunk_size") == chunk_size
+            and existing.get("total_chunks") == total_chunks
+        ):
+            for index in range(total_chunks):
+                part = stage_dir / f"chunk_{index:06d}.bin"
+                expected_len = (
+                    chunk_size if index < total_chunks - 1 else total_size - index * chunk_size
+                )
+                if part.is_file() and part.stat().st_size == expected_len:
+                    uploaded_chunks.append(index)
+        else:
+            shutil.rmtree(stage_dir, ignore_errors=True)
+            stage_dir.mkdir(parents=True, exist_ok=True)
+    write_json(
+        meta_path,
+        {
+            "upload_id": upload_id,
+            "project": project,
+            "username": user.username,
+            "filename": filename[:120],
+            "total_size": total_size,
+            "chunk_size": chunk_size,
+            "total_chunks": total_chunks,
+            "source_url": url,
+            "license_note": note,
+            "real_scene": scene_type,
+        },
+    )
+    return {
+        "upload_id": upload_id,
+        "chunk_size": chunk_size,
+        "total_chunks": total_chunks,
+        "uploaded_chunks": uploaded_chunks,
     }
-    if scene_type:
-        detail["real_scene"] = scene_type
-    if sampling:
-        detail["sampling"] = sampling
-    db.add(run)
-    audit(db, project, user.username, "导入真实数据", **detail)
-    db.commit()
-    return {**run_view(run), "sampling": sampling}
+
+
+@app.put("/api/projects/{project}/import-coco/chunks/{upload_id}/{chunk_index}")
+async def upload_import_chunk(
+    project: str,
+    upload_id: str,
+    chunk_index: int,
+    request: Request,
+    user=Depends(current_user),
+    db=Depends(db_session),
+):
+    access(db, user, project, True, BUILDERS)
+    stage_dir = _chunk_dir(upload_id)
+    meta_path = stage_dir / "meta.json"
+    if not meta_path.is_file():
+        raise HTTPException(404, "上传会话不存在或已过期")
+    meta = read_json(meta_path)
+    if meta.get("project") != project or meta.get("username") != user.username:
+        raise HTTPException(403, "无权操作该上传会话")
+    total_chunks = int(meta["total_chunks"])
+    if chunk_index < 0 or chunk_index >= total_chunks:
+        raise ValueError("分片索引超出范围")
+    expected_len = (
+        int(meta["chunk_size"])
+        if chunk_index < total_chunks - 1
+        else int(meta["total_size"]) - chunk_index * int(meta["chunk_size"])
+    )
+    body = await request.body()
+    if len(body) != expected_len:
+        raise ValueError(f"分片大小不匹配（期望 {expected_len} 字节，实际 {len(body)} 字节）")
+    tmp = stage_dir / f"chunk_{chunk_index:06d}.part"
+    final = stage_dir / f"chunk_{chunk_index:06d}.bin"
+    tmp.write_bytes(body)
+    os.replace(tmp, final)
+    return {"upload_id": upload_id, "chunk_index": chunk_index, "received_bytes": len(body)}
+
+
+@app.post("/api/projects/{project}/import-coco/complete/{upload_id}")
+async def complete_chunked_import(
+    project: str,
+    upload_id: str,
+    request: Request,
+    user=Depends(current_user),
+    db=Depends(db_session),
+):
+    access(db, user, project, True, BUILDERS)
+    import asyncio
+
+    stage_dir = _chunk_dir(upload_id)
+    meta_path = stage_dir / "meta.json"
+    if not meta_path.is_file():
+        raise HTTPException(404, "上传会话不存在或已过期")
+    meta = read_json(meta_path)
+    if meta.get("project") != project or meta.get("username") != user.username:
+        raise HTTPException(403, "无权操作该上传会话")
+    local_import = _is_local_import(request)
+    limits = _upload_limits()
+    id = uid()
+    base = ROOT / "artifacts/platform/imports" / id
+    try:
+        report, run_name, url, note, import_format = await asyncio.to_thread(
+            _assemble_and_import_chunks, stage_dir, meta, base, id, local_import, limits
+        )
+    except Exception as exc:
+        if base.resolve().is_relative_to((ROOT / "artifacts/platform/imports").resolve()):
+            shutil.rmtree(base, ignore_errors=True)
+        if isinstance(exc, (zipfile.BadZipFile, KeyError, OSError)):
+            raise ValueError("无法读取 ZIP 或其内容，请检查压缩包格式与文件") from exc
+        raise
+    shutil.rmtree(stage_dir, ignore_errors=True)
+    return _record_imported_run(
+        db,
+        project,
+        user,
+        id,
+        base,
+        run_name,
+        report,
+        url,
+        note,
+        import_format,
+        meta.get("real_scene", ""),
+        None,
+    )
+
+
+@app.delete("/api/projects/{project}/import-coco/chunks/{upload_id}")
+async def cancel_chunked_import(
+    project: str,
+    upload_id: str,
+    user=Depends(current_user),
+    db=Depends(db_session),
+):
+    access(db, user, project, True, BUILDERS)
+    stage_dir = _chunk_dir(upload_id)
+    meta_path = stage_dir / "meta.json"
+    if meta_path.is_file():
+        meta = read_json(meta_path)
+        if meta.get("project") != project or meta.get("username") != user.username:
+            raise HTTPException(403, "无权操作该上传会话")
+    shutil.rmtree(stage_dir, ignore_errors=True)
+    return {"deleted": True, "upload_id": upload_id}
 
 
 @app.get("/api/projects/{project}/experiments")
@@ -1692,11 +2020,14 @@ def settings(request: Request, user=Depends(current_user), db=Depends(db_session
         "metrics_url": "/metrics",
         "docs_url": "/docs",
         "monitoring": {"prometheus": "http://localhost:9090", "grafana": "http://localhost:3001"},
+        "upload_limits": _upload_limits(),
     }
 
 
 @app.get("/api/settings/label-studio/credentials")
-def label_studio_credentials(response: Response, user=Depends(current_user), db=Depends(db_session)):
+def label_studio_credentials(
+    response: Response, user=Depends(current_user), db=Depends(db_session)
+):
     if not user or normalize_role(user.role) not in ADMIN_ROLES:
         raise HTTPException(403, "仅管理员可以查看服务凭据")
     response.headers["Cache-Control"] = "no-store"

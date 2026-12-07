@@ -1,7 +1,8 @@
 <script setup lang="ts">
 import {computed,nextTick,onMounted,onUnmounted,ref,watch} from 'vue'
 import {Flame,FolderKanban,LayoutDashboard,Images,GitBranch,ChartNoAxesCombined,ShieldCheck,ArrowUpRight,ArrowRight,Plus,Play,Search,RefreshCw,ChevronRight,LogIn,LogOut,Menu,X,Layers,Box,Activity,Download,CheckCircle2,AlertCircle,Upload,Users,UserPlus,Settings2,ScanLine,Zap,Eye,EyeOff,Copy,Trash2} from 'lucide-vue-next'
-import {api,time,statusNames as sn} from './api'
+import {api,uploadChunkedZip,type UploadProgressState,time,statusNames as sn} from './api'
+import {formatBytes,formatLimitMb,validateUploadFile} from './components/uploadValidation'
 import BoxEditor from './components/BoxEditor.vue'
 import BatchWorkflow from './components/BatchWorkflow.vue'
 import EvaluationWorkbench from './components/EvaluationWorkbench.vue'
@@ -283,16 +284,60 @@ function openRealVersions(runId?:string){
  versionForm.value.run_id=(realRuns.find(r=>r.id===runId)??realRuns.find(r=>!publishedRuns.has(r.id))??realRuns[0])?.id??''
  go('versions')
 }
+const uploadLimits=computed(()=>settings.value?.upload_limits??{local_zip_mb:2048,remote_zip_mb:95,coco_zip_mb:2048,chunk_mb:8})
+const maxUploadMb=computed(()=>localTools?uploadLimits.value.local_zip_mb:uploadLimits.value.remote_zip_mb)
+const uploadValidation=computed(()=>validateUploadFile(uploadFile.value,maxUploadMb.value,uploadLimits.value.chunk_mb))
+const uploadProgress=ref<UploadProgressState|null>(null)
+const uploadRemoteBusy=ref(false)
+let uploadAbort:AbortController|null=null
+const uploadProgressLabel=computed(()=>{
+ const p=uploadProgress.value
+ if(!p)return ''
+ if(p.phase==='init')return '正在初始化分片上传会话…'
+ if(p.phase==='processing')return '所有分片已上传，服务端正在合并并解压导入样本，请勿关闭页面…'
+ const retry=p.retryAttempt>0?` · 第 ${p.retryingChunk||p.currentChunk} 片第 ${p.retryAttempt}/3 次重传中…`:''
+ const speed=p.speedBps>0?` · ${formatBytes(p.speedBps)}/s`:''
+ return `分片 ${p.currentChunk}/${p.totalChunks} · ${formatBytes(p.loadedBytes)} / ${formatBytes(p.totalBytes)}${speed}${retry}`
+})
+function cancelUpload(){uploadAbort?.abort()}
 async function upload(){
  if(!uploadFile.value&&!sourceUrl.value.trim()){error.value='请选择 ZIP 或填写可下载的数据集链接';return}
+ if(uploadFile.value&&!uploadValidation.value.valid){error.value=uploadValidation.value.error;return}
  const chosenScene=importScene.value
- const form=new FormData()
- if(uploadFile.value)form.append('file',uploadFile.value)
- form.append('source_url',sourceUrl.value)
- form.append('license_note',license.value)
- if(chosenScene)form.append('real_scene',chosenScene)
  const msg=chosenScene?`真实数据已导入到「${realSceneLabel(chosenScene)}」，仍需人工确认标签`:'真实数据已导入，可在「待归类真实图」中查看并归类'
- const result=await act(()=>api(`/projects/${project.value}/import-coco`,'POST',form),msg)
+ let result:any=null
+ if(uploadFile.value){
+  const file=uploadFile.value
+  const controller=new AbortController()
+  uploadAbort=controller
+  uploadProgress.value={phase:'init',loadedBytes:0,totalBytes:file.size,percent:0,speedBps:0,currentChunk:0,totalChunks:uploadValidation.value.totalChunks,retryAttempt:0}
+  try{
+   result=await act(()=>uploadChunkedZip({
+    project:project.value,
+    file,
+    sourceUrl:sourceUrl.value,
+    licenseNote:license.value,
+    realScene:chosenScene,
+    chunkMb:uploadLimits.value.chunk_mb,
+    signal:controller.signal,
+    onProgress:(state)=>{uploadProgress.value=state},
+   }),msg)
+  }finally{
+   uploadAbort=null
+   uploadProgress.value=null
+  }
+ }else{
+  const form=new FormData()
+  form.append('source_url',sourceUrl.value)
+  form.append('license_note',license.value)
+  if(chosenScene)form.append('real_scene',chosenScene)
+  uploadRemoteBusy.value=true
+  try{
+   result=await act(()=>api(`/projects/${project.value}/import-coco`,'POST',form),msg)
+  }finally{
+   uploadRemoteBusy.value=false
+  }
+ }
  if(result){showImport.value=false;uploadFile.value=null;sourceUrl.value='';license.value='';importScene.value='';selectDatasetScene(chosenScene||'unclassified','real');runFilter.value=result.id}
 }
 async function loadMembers(){
@@ -538,15 +583,28 @@ onUnmounted(()=>{window.removeEventListener('hashchange',syncFromHash);clearInte
      <div v-if="referenceBatchLink" class="button-row"><a class="secondary small" :href="referenceBatchLink">用此批次建立真实参照 <ArrowRight :size="14"/></a></div>
      <section v-if="showImport" class="import-panel">
       <div class="section-heading">
-       <div><h2>导入真实数据</h2><p>{{localTools?'本地图片 ZIP 支持 JPG、JPEG、PNG，单包最大 100 MB。导入后可自动框火或手动画框，再人工审核。':'私有图片 ZIP 请在本机平台导入。'}}支持 COCO ZIP（最大 50 MB）和数据集链接。</p></div>
-       <button class="icon-button" @click="showImport=false;uploadFile=null" aria-label="关闭导入"><X :size="18"/></button>
+       <div><h2>导入真实数据</h2><p>{{localTools?`本地图片 ZIP 与 COCO ZIP 均采用 ${uploadLimits.chunk_mb} MB 分片上传（支持自动重传与断点续传），单包最大 ${formatLimitMb(maxUploadMb)}。`:`私有图片 ZIP 请在本机平台导入。支持 COCO ZIP（最大 ${formatLimitMb(maxUploadMb)}）`}}和数据集链接。</p></div>
+       <button class="icon-button" :disabled="Boolean(uploadProgress)" @click="showImport=false;uploadFile=null" aria-label="关闭导入"><X :size="18"/></button>
       </div>
       <form class="form-grid import-form" @submit.prevent="upload">
-       <label>{{localTools?'图片 ZIP 或 COCO ZIP':'COCO ZIP'}}<input type="file" accept=".zip,application/zip" @change="uploadFile=($event.target as HTMLInputElement).files?.[0]||null"></label>
-       <label>归属火情场景<select v-model="importScene"><option value="">暂不归类（导入后再分）</option><option v-for="scene in datasetScenes" :key="scene.id" :value="scene.id">{{scene.id==='negative'?'无火干扰':scene.label}}</option></select></label>
-       <label>原始来源链接<input v-model="sourceUrl" type="url" :required="!uploadFile" placeholder="COCO ZIP 必填；本地图片 ZIP 可留空"></label>
-       <label>授权或许可证说明<input v-model="license" placeholder="COCO ZIP 必填；图片 ZIP 或链接可留空"></label>
-       <button class="primary" :disabled="busy"><Upload :size="16"/>{{uploadFile?'导入 ZIP':'从链接下载并导入'}}</button>
+       <label>{{localTools?'图片 ZIP 或 COCO ZIP':'COCO ZIP'}}<input type="file" accept=".zip,application/zip" :disabled="busy" @change="uploadFile=($event.target as HTMLInputElement).files?.[0]||null"></label>
+       <label>归属火情场景<select v-model="importScene" :disabled="busy"><option value="">暂不归类（导入后再分）</option><option v-for="scene in datasetScenes" :key="scene.id" :value="scene.id">{{scene.id==='negative'?'无火干扰':scene.label}}</option></select></label>
+       <label>原始来源链接<input v-model="sourceUrl" type="url" :disabled="busy" :required="!uploadFile" placeholder="COCO ZIP 必填；本地图片 ZIP 可留空"></label>
+       <label>授权或许可证说明<input v-model="license" :disabled="busy" placeholder="COCO ZIP 必填；图片 ZIP 或链接可留空"></label>
+       <p v-if="uploadFile&&!uploadValidation.valid" class="message error import-feedback" role="alert">{{uploadValidation.error}}</p>
+       <p v-else-if="uploadFile&&!uploadProgress" class="context-note import-feedback">已选：<strong>{{uploadFile.name}}</strong> · {{uploadValidation.sizeLabel}}（将拆分为 {{uploadValidation.totalChunks}} 个 {{uploadLimits.chunk_mb}} MB 分片上传）</p>
+       <div v-if="uploadProgress" class="upload-progress import-feedback" role="status" aria-live="polite">
+        <div class="upload-progress-head">
+         <span>{{uploadProgressLabel}}</span>
+         <strong>{{uploadProgress.percent}}%</strong>
+        </div>
+        <div class="upload-progress-track"><div class="upload-progress-fill" :class="{processing:uploadProgress.phase==='processing'}" :style="{width:`${uploadProgress.percent}%`}"></div></div>
+        <div v-if="uploadProgress.phase==='uploading'" class="upload-progress-actions">
+         <button type="button" class="secondary small" @click="cancelUpload">取消上传</button>
+        </div>
+       </div>
+       <p v-else-if="uploadRemoteBusy" class="context-note import-feedback" role="status">正在从远程链接下载并抽样导入，请勿关闭页面…</p>
+       <button class="primary" :disabled="busy||Boolean(uploadFile&&!uploadValidation.valid)"><Upload :size="16"/>{{uploadProgress?(uploadProgress.phase==='processing'?'正在合并与解压…':`正在上传 ${uploadProgress.percent}%`):uploadRemoteBusy?'正在远程导入…':uploadFile?'分片上传并导入':'从链接下载并导入'}}</button>
       </form>
      </section>
      <div v-if="selected" class="review-modal-backdrop" role="dialog" aria-modal="true" aria-label="样本审核" @click.self="selected=null;continuousReview=false">

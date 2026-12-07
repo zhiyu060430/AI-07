@@ -917,6 +917,106 @@ def test_import_coco_from_link_supports_yolo_archives(client, monkeypatch):
     assert boxes_by_id == {"1": 1, "2": 1, "3": 0}
 
 
+def test_chunked_import_supports_resume_and_completes(client):
+    import math
+    from PIL import Image
+
+    login(client)
+    settings_resp = client.get("/api/settings")
+    assert settings_resp.status_code == 200
+    limits = settings_resp.json()["upload_limits"]
+    assert limits["local_zip_mb"] >= 2048 and limits["chunk_mb"] == 8
+
+    photo = io.BytesIO()
+    Image.new("RGB", (64, 48), (200, 100, 50)).save(photo, "JPEG")
+    archive = io.BytesIO()
+    with zipfile.ZipFile(archive, "w") as z:
+        z.writestr("flight/frame_01.jpg", photo.getvalue())
+    raw = archive.getvalue()
+    chunk_size = 512
+    total_chunks = math.ceil(len(raw) / chunk_size)
+    assert total_chunks >= 2
+
+    headers = {"host": "localhost:3000"}
+    init_payload = {
+        "filename": "big_flight.zip",
+        "total_size": len(raw),
+        "chunk_size": chunk_size,
+        "total_chunks": total_chunks,
+        "real_scene": "aerial",
+    }
+    init1 = client.post("/api/projects/ai07/import-coco/init", json=init_payload, headers=headers)
+    assert init1.status_code == 200, init1.text
+    upload_id = init1.json()["upload_id"]
+    assert init1.json()["uploaded_chunks"] == []
+
+    put0 = client.put(
+        f"/api/projects/ai07/import-coco/chunks/{upload_id}/0",
+        content=raw[:chunk_size],
+        headers=headers,
+    )
+    assert put0.status_code == 200, put0.text
+
+    # Re-initializing the same file reports chunk 0 as already uploaded for resume.
+    init2 = client.post("/api/projects/ai07/import-coco/init", json=init_payload, headers=headers)
+    assert init2.status_code == 200
+    assert init2.json()["upload_id"] == upload_id
+    assert init2.json()["uploaded_chunks"] == [0]
+
+    for idx in range(1, total_chunks):
+        part = raw[idx * chunk_size : (idx + 1) * chunk_size]
+        resp = client.put(
+            f"/api/projects/ai07/import-coco/chunks/{upload_id}/{idx}",
+            content=part,
+            headers=headers,
+        )
+        assert resp.status_code == 200, resp.text
+
+    done = client.post(f"/api/projects/ai07/import-coco/complete/{upload_id}", headers=headers)
+    assert done.status_code == 200, done.text
+    run = done.json()
+    assert run["route"] == "real" and run["pending"] == 1
+    row = next(
+        s for s in client.get("/api/projects/ai07/samples").json() if s["run_id"] == run["id"]
+    )
+    assert row["real_scene"] == "aerial"
+
+
+def test_chunked_import_validation_and_cancel(client, monkeypatch):
+    login(client)
+    monkeypatch.setenv("AI07_MAX_LOCAL_ZIP_MB", "1")
+    headers = {"host": "localhost:3000"}
+
+    bad_ext = client.post(
+        "/api/projects/ai07/import-coco/init",
+        json={"filename": "not_zip.tar", "total_size": 100, "chunk_size": 100, "total_chunks": 1},
+        headers=headers,
+    )
+    assert bad_ext.status_code == 400
+
+    too_big = client.post(
+        "/api/projects/ai07/import-coco/init",
+        json={
+            "filename": "huge.zip",
+            "total_size": 2 * 1024 * 1024,
+            "chunk_size": 1024 * 1024,
+            "total_chunks": 2,
+        },
+        headers=headers,
+    )
+    assert too_big.status_code == 400 and "1 MB" in too_big.json()["detail"]
+
+    ok = client.post(
+        "/api/projects/ai07/import-coco/init",
+        json={"filename": "cancel.zip", "total_size": 1024, "chunk_size": 512, "total_chunks": 2},
+        headers=headers,
+    )
+    assert ok.status_code == 200
+    upload_id = ok.json()["upload_id"]
+    cancelled = client.delete(f"/api/projects/ai07/import-coco/chunks/{upload_id}", headers=headers)
+    assert cancelled.status_code == 200 and cancelled.json()["deleted"] is True
+
+
 def test_evidence_is_honest_and_document_allowlist(client):
     login(client)
     response = client.get("/api/projects/ai07/engineering")

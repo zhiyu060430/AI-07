@@ -236,14 +236,18 @@ def label_credentials():
 def label_public_url(db, request_host=None):
     """Resolve browser-facing Label Studio URL, aligning localhost/127.0.0.1 with the request host."""
     config = label_config(db)
-    base = (os.getenv("AI07_LABEL_STUDIO_PUBLIC_URL") or config.get("url") or "http://localhost:8082").rstrip("/")
+    base = (
+        os.getenv("AI07_LABEL_STUDIO_PUBLIC_URL") or config.get("url") or "http://localhost:8082"
+    ).rstrip("/")
     if not request_host:
         return base
     req_host = urlsplit(f"//{request_host}").hostname
     parsed = urlsplit(base)
     if req_host in {"localhost", "127.0.0.1"} and parsed.hostname in {"localhost", "127.0.0.1"}:
         netloc = f"{req_host}:{parsed.port}" if parsed.port else req_host
-        return urlunsplit((parsed.scheme, netloc, parsed.path, parsed.query, parsed.fragment)).rstrip("/")
+        return urlunsplit(
+            (parsed.scheme, netloc, parsed.path, parsed.query, parsed.fragment)
+        ).rstrip("/")
     return base
 
 
@@ -257,7 +261,9 @@ def label_login_cookies(db):
         page = client.get("/user/login/")
         csrf = page.cookies.get("csrftoken") or ""
         if not csrf and page.text:
-            match = re.search(r'name=["\']csrfmiddlewaretoken["\']\s+value=["\']([^"\']+)["\']', page.text)
+            match = re.search(
+                r'name=["\']csrfmiddlewaretoken["\']\s+value=["\']([^"\']+)["\']', page.text
+            )
             if match:
                 csrf = match.group(1)
         resp = client.post(
