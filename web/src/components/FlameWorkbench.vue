@@ -11,8 +11,8 @@ import industrialCover from '../assets/preset-covers/industrial.jpg'
 
 type Reference={id:string;name:string;purpose:string;count:number}
 type SceneTemplate={id:string;name:string;base_scenario:string;description:string;domain_m:number[];cell_size_m:number;cells:number}
-const props=withDefaults(defineProps<{project:string;scenes:any[];runs:any[];samples:any[];canBuild?:boolean}>(),{canBuild:true})
-const emit=defineEmits<{sample:[sample:any];samples:[run:string];enhance:[run:string];sceneCreated:[scene:any];sceneDeleted:[scene:any]}>()
+const props=withDefaults(defineProps<{project:string;scenes:any[];runs:any[];samples:any[];jobs:any[];jobsLoading:boolean;canBuild?:boolean}>(),{canBuild:true})
+const emit=defineEmits<{sample:[sample:any];samples:[run:string];enhance:[run:string];sceneCreated:[scene:any];sceneDeleted:[scene:any];jobsChanged:[]}>()
 const coverAssets=import.meta.glob('../assets/preset-covers/*.jpg',{eager:true,import:'default'}) as Record<string,string>
 const templateCovers:Record<string,string>=Object.fromEntries(
  Object.entries(coverAssets).map(([path,url])=>[path.split('/').pop()!.replace(/\.jpg$/,''),url])
@@ -38,8 +38,7 @@ const manage=ref(openReference),visited=ref(openReference)
 const sceneId=ref(query.get('scene')||'room'),sourceId=ref(query.get('job')||'')
 const sceneSearch=ref(''),sceneCategory=ref('all')
 const thumbnails=ref<Record<string,SceneThumbnail>>({})
-const jobs=ref<any[]>([]),refs=ref<Reference[]>([]),inspected=ref<Reference|null>(null)
-const jobsLoading=ref(true),error=ref(''),referenceError=ref('')
+const refs=ref<Reference[]>([]),inspected=ref<Reference|null>(null),referenceError=ref('')
 const autoInput=ref(requestedReference?`reference:${requestedReference}`:''),autoCount=ref(9)
 const autoBusy=ref(false),autoError=ref(''),autoJob=ref(''),autoKey=ref('')
 const showTemplateModal=ref(false),templates=ref<SceneTemplate[]>([]),templatesLoading=ref(false),templatesError=ref('')
@@ -59,16 +58,21 @@ const sceneCategories=computed(()=>{
  const set=new Set(props.scenes.map(row=>sceneScenario(row)).filter(Boolean))
  return ['all',...set]
 })
+const scenePriority=new Map([['room',0],['outdoor',1]])
+const visibleSceneCount=5
 const filteredScenes=computed(()=>{
  const q=sceneSearch.value.trim().toLowerCase()
  return props.scenes.filter(row=>{
   if(sceneCategory.value!=='all'&&sceneScenario(row)!==sceneCategory.value)return false
   if(q&&!String(row.name||'').toLowerCase().includes(q)&&!String(row.id||'').toLowerCase().includes(q))return false
   return true
- })
+ }).sort((a,b)=>
+  (scenePriority.get(a.id)??2)-(scenePriority.get(b.id)??2)||
+  (b.updated_at??0)-(a.updated_at??0)||a.id.localeCompare(b.id)
+ ).slice(0,visibleSceneCount)
 })
 function jobsForScene(targetId:string){
- return jobs.value.filter(job=>['video','generate','editor','synthesis','detector-inference'].includes(job.kind)&&
+ return props.jobs.filter(job=>['video','generate','editor','synthesis','detector-inference'].includes(job.kind)&&
   (job.payload.scene_id===targetId||job.payload.scene_ids?.includes(targetId)))
 }
 function sceneCardInfo(row:any){
@@ -98,6 +102,7 @@ function sceneCardInfo(row:any){
  const datasetLabel=sceneDatasetLabels(row).join(' / ')
  return {scenario,rev,fdsCount:readySources.length,thumbUrl,thumbKind,thumbLabel,statusKind,statusText,datasetLabel}
 }
+const sceneCards=computed(()=>filteredScenes.value.map(row=>({row,info:sceneCardInfo(row)})))
 const selectedSceneDatasetLabel=computed(()=>scene.value?sceneDatasetLabels(scene.value).join(' / '):'')
 
 const templateCategories=computed(()=>{
@@ -235,11 +240,11 @@ async function startCalibration(){
    ...input,source_id:source.value.id,production_count:autoCount.value,idempotency_key:selectedKey,
   })
   if(autoKey.value===selectedKey)autoJob.value=job.id
-  void refresh()
+  emit('jobsChanged')
  }catch(e){if(autoKey.value===selectedKey)autoError.value=(e as Error).message}
  finally{autoBusy.value=false}
 }
-let active=true,timer:number|undefined,unsubThumbs:(()=>void)|undefined
+let active=true,unsubThumbs:(()=>void)|undefined
 const deleteTarget=ref<any>(null),deletingScene=ref(false),deleteSceneError=ref('')
 function askDeleteScene(target:any){
  deleteTarget.value=target;deleteSceneError.value=''
@@ -263,13 +268,6 @@ function onKeydown(event:KeyboardEvent){
   if(showTemplateModal.value){showTemplateModal.value=false}
  }
 }
-async function refresh(){
- try{
-  const result=await api(`/projects/${props.project}/jobs`)
-  if(active){jobs.value=result;error.value=''}
- }catch(e){if(active)error.value=(e as Error).message}
- finally{if(active)jobsLoading.value=false}
-}
 async function loadReferences(){
  try{
   const rows:Reference[]=await api(`/projects/${props.project}/references`)
@@ -277,13 +275,12 @@ async function loadReferences(){
  }catch(e){if(active)referenceError.value=(e as Error).message}
 }
 onMounted(()=>{
- void refresh();void loadReferences();refreshThumbnails()
+ void loadReferences()
  unsubThumbs=subscribeSceneThumbnails(refreshThumbnails)
  window.addEventListener('keydown',onKeydown)
- timer=window.setInterval(refresh,5000)
 })
 onUnmounted(()=>{
- active=false;window.clearInterval(timer);unsubThumbs?.()
+ active=false;unsubThumbs?.()
  window.removeEventListener('keydown',onKeydown)
 })
 </script>
@@ -328,7 +325,7 @@ onUnmounted(()=>{
 
     <div v-else class="scene-grid" role="listbox" aria-label="项目场景列表">
      <article
-      v-for="row in filteredScenes"
+      v-for="{row,info} in sceneCards"
       :key="row.id"
       class="scene-card"
       :class="{selected:row.id===sceneId}"
@@ -341,18 +338,18 @@ onUnmounted(()=>{
       @keydown.space.prevent="sceneId=row.id"
      >
       <div class="scene-card-thumb">
-       <img v-if="sceneCardInfo(row).thumbUrl" :src="sceneCardInfo(row).thumbUrl" :alt="row.name" loading="lazy">
-       <span class="scene-thumb-tag" :class="sceneCardInfo(row).thumbKind">{{sceneCardInfo(row).thumbLabel}}</span>
-       <span class="scene-status-pill" :class="sceneCardInfo(row).statusKind">{{sceneCardInfo(row).statusText}}</span>
+       <img v-if="info.thumbUrl" :src="info.thumbUrl" :alt="row.name" loading="lazy">
+       <span class="scene-thumb-tag" :class="info.thumbKind">{{info.thumbLabel}}</span>
+       <span class="scene-status-pill" :class="info.statusKind">{{info.statusText}}</span>
        <span v-if="row.id===sceneId" class="scene-selected-mark" aria-hidden="true"><Check :size="13"/></span>
       </div>
       <div class="scene-card-body">
        <div class="scene-card-title-row">
         <h3 :title="row.name">{{row.name}}</h3>
-        <span class="scene-rev">v{{sceneCardInfo(row).rev}}</span>
+        <span class="scene-rev">v{{info.rev}}</span>
        </div>
        <div class="scene-card-foot">
-        <span class="scene-scenario-label">{{sceneCardInfo(row).scenario}}<template v-if="sceneCardInfo(row).datasetLabel"> · {{sceneCardInfo(row).datasetLabel}}</template></span>
+        <span class="scene-scenario-label">{{info.scenario}}<template v-if="info.datasetLabel"> · {{info.datasetLabel}}</template></span>
         <div class="scene-card-actions">
          <a class="scene-quick-edit" :href="editorUrl(null,{reference_mode:'independent'},row.id)" @click.stop>编辑 <ArrowRight :size="12"/></a>
          <button v-if="canBuild" type="button" class="scene-card-del" aria-label="删除场景" title="删除场景" @click.stop="askDeleteScene(row)"><Trash2 :size="13"/></button>
@@ -416,7 +413,7 @@ onUnmounted(()=>{
     <label class="workbench-field">
      <span>来源 FDS 工况</span>
      <select v-model="sourceId" :disabled="!sources.length">
-      <option v-if="!sources.length" value="">{{jobsLoading?'正在读取工况…':error?'工况读取失败':solving?'FDS 仿真正在运行…':'暂无可用的 FDS 物理场工况'}}</option>
+      <option v-if="!sources.length" value="">{{jobsLoading?'正在读取工况…':solving?'FDS 仿真正在运行…':'暂无可用的 FDS 物理场工况'}}</option>
       <option v-for="job in sources" :key="job.id" :value="job.id">{{job.payload.name}} · {{time(job.created)}}</option>
      </select>
     </label>
@@ -424,7 +421,6 @@ onUnmounted(()=>{
      <a v-if="source" class="secondary synthesis-launch" :href="editorUrl('synthesis',{reference_mode:'independent',job:source.id})"><Sparkles :size="15"/>去编辑器配置合成批次 <ArrowRight :size="15"/></a>
      <button v-else type="button" class="secondary synthesis-launch" disabled><Sparkles :size="15"/>去编辑器配置合成批次</button>
      <a v-if="!source&&solving" class="text-button" :href="jobLink(solving.id)">查看仿真进度 <ArrowRight :size="14"/></a>
-     <button v-else-if="!source&&error" type="button" class="text-button" @click="refresh">重试读取工况</button>
     </div>
     <p v-if="!source&&!jobsLoading&&!solving&&scene" class="context-note fds-tip">
      完成当前场景的 FDS 物理场仿真后，即可在此复用物理场批量合成训练数据。
@@ -482,9 +478,8 @@ onUnmounted(()=>{
 
   <details class="recent-jobs">
    <summary>当前场景的近期作业</summary>
-   <div class="job-heading"><a class="text-button" :href="pageUrl('jobs')">查看全部作业 <ArrowRight :size="14"/></a><button class="icon-button" aria-label="刷新作业" @click="refresh"><RefreshCw :size="16"/></button></div>
-   <p v-if="error" class="message error" role="alert">{{error}}</p>
-   <p v-else-if="!history.length" class="context-note">{{jobsLoading?'正在读取作业…':'当前场景暂无作业。'}}</p>
+   <div class="job-heading"><a class="text-button" :href="pageUrl('jobs')">查看全部作业 <ArrowRight :size="14"/></a><button class="icon-button" aria-label="刷新作业" @click="emit('jobsChanged')"><RefreshCw :size="16"/></button></div>
+   <p v-if="!history.length" class="context-note">{{jobsLoading?'正在读取作业…':'当前场景暂无作业。'}}</p>
    <ul v-else class="job-list"><li v-for="job in history" :key="job.id"><a :href="jobLink(job.id)">{{job.payload.name||'作业'}}</a><span class="badge" :class="job.status">{{statusNames[job.status]||job.status}}</span></li></ul>
   </details>
 

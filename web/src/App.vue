@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import {computed,nextTick,onMounted,onUnmounted,ref,watch} from 'vue'
+import {computed,nextTick,onMounted,onUnmounted,reactive,ref,shallowRef,watch} from 'vue'
 import {Flame,FolderKanban,LayoutDashboard,Images,GitBranch,ChartNoAxesCombined,ShieldCheck,ArrowUpRight,ArrowRight,Plus,Play,Search,RefreshCw,ChevronRight,LogIn,LogOut,Menu,X,Layers,Box,Activity,Download,CheckCircle2,AlertCircle,Upload,Users,UserPlus,Settings2,ScanLine,Zap,Eye,EyeOff,Copy,Trash2} from 'lucide-vue-next'
 import {api,uploadChunkedZip,type UploadProgressState,time,statusNames as sn} from './api'
 import {formatBytes,formatLimitMb,validateUploadFile} from './components/uploadValidation'
@@ -30,7 +30,20 @@ const project=ref(new URLSearchParams(location.search).get('project')||'ai07')
 const projects=ref<any[]>([])
 const auth=ref<any>({user:null,setup_required:false,require_login:true,registration_open:true})
 const authReady=ref(false)
-const overview=ref<any>(null),samples=ref<any[]>([]),jobs=ref<any[]>([]),versions=ref<any[]>([]),experiments=ref<any[]>([]),scenes=ref<any[]>([]),events=ref<any[]>([]),settings=ref<any>(null)
+const overview=shallowRef<any>(null),samples=shallowRef<any[]>([]),jobs=shallowRef<any[]>([]),versions=shallowRef<any[]>([]),experiments=shallowRef<any[]>([]),scenes=shallowRef<any[]>([]),events=shallowRef<any[]>([]),settings=shallowRef<any>(null)
+const resources={overview,samples,jobs,versions,experiments,scenes,events,settings}
+type Resource=keyof typeof resources
+const pageResources:Record<string,Resource[]>={
+ overview:['overview','events','scenes'], simulation:['scenes','jobs','samples','overview'],
+ jobs:['jobs','experiments','versions','samples'], samples:['samples','overview','jobs','scenes'],
+ versions:['versions','overview'], evaluation:['experiments','overview','versions','jobs','samples'],
+ engineering:['settings'],
+}
+const loadedResources=reactive(new Set<Resource>())
+const pageReady=computed(()=>{
+ const first=pageResources[page.value]?.[0]
+ return !first||loadedResources.has(first)
+})
 const loading=ref(true),busy=ref(false),error=ref(''),toast=ref(''),sidebarOpen=ref(false),search=ref(''),source=ref('all'),reviewFilter=ref('all'),qualityFilter=ref('all'),samplePage=ref(1),runFilter=ref(new URLSearchParams(location.search).get('run')||'all'),selected=ref<any>(null),selectedJob=ref<any>(null)
 function syncFromHash(){const id=hashPage();if(id===page.value)return;page.value=id;selected.value=null;selectedJob.value=null;sidebarOpen.value=false;error.value=''}
 const loginForm=ref({username:'',password:''}),authError=ref(''),newUser=ref({username:'',password:'',role:'researcher'}),members=ref<any[]>([]),membersLoading=ref(false),membersError=ref('')
@@ -101,7 +114,7 @@ const referenceBatchLink=computed(()=>{
  if(!samples.value.some(s=>s.run_id===runFilter.value&&s.route==='real'&&s.review_status==='approved'&&s.boxes.length))return ''
  return `/?${new URLSearchParams({project:project.value,run:runFilter.value,prepare:'reference'})}#simulation`
 })
-const featured=computed(()=>[...samples.value].sort((a,b)=>Number(b.expected_fire)-Number(a.expected_fire)||Number(a.route==='preview')-Number(b.route==='preview')).slice(0,4))
+const featured=computed(()=>overview.value?.featured?.slice(0,4)??[])
 const curvePath=computed(()=>{const c=overview.value?.curve||[];if(!c.length)return ''; const maxX=Math.max(...c.map((p:any)=>p.time),1),maxY=Math.max(...c.map((p:any)=>p.hrr),1);return c.map((p:any,i:number)=>`${i?'L':'M'}${36+p.time/maxX*514},${150-p.hrr/maxY*116}`).join(' ')})
 const curveAreaPath=computed(()=>curvePath.value?curvePath.value+' L550,150 L36,150 Z':'')
 const editorUrl=computed(()=>`/scene-editor/index.html?project=${encodeURIComponent(project.value)}&scene=${encodeURIComponent(scenes.value[0]?.id||'room')}`)
@@ -119,32 +132,99 @@ function go(id:string){if(id==='generate')id='simulation';page.value=id;location
 function notify(message:string){toast.value=message;clearTimeout(toastTimer);toastTimer=setTimeout(()=>toast.value='',4000)}
 function safeRedirect(){const raw=new URLSearchParams(location.search).get('redirect');if(raw&&raw.startsWith('/')&&!raw.startsWith('//')){location.assign(raw);return true}return false}
 
-async function refresh(quiet=false){
- if(needsLogin.value){loading.value=false;return}
- if(!quiet)loading.value=true
- try{
-  const p=project.value
-  const [o,s,j,v,e,t,a,c]=await Promise.all([api(`/projects/${p}/overview`),api(`/projects/${p}/samples`),api(`/projects/${p}/jobs`),api(`/projects/${p}/versions`),api(`/projects/${p}/experiments`),api('/settings'),api(`/projects/${p}/events`),api(`/projects/${p}/scenes`)])
-  overview.value=o;samples.value=s;jobs.value=j;versions.value=v;experiments.value=e;settings.value=t;events.value=a;scenes.value=c
-  if(page.value==='samples'&&requestedSample){
-   const hit=s.find((item:any)=>item.run_id===runFilter.value&&item.sample_id===requestedSample)
-   if(hit){requestedSample=null;openSample(hit)}
-  }
-  if(!versionForm.value.run_id&&o.runs.length)versionForm.value.run_id=o.runs[0].id
-  if(selectedJob.value)selectedJob.value=j.find((job:any)=>job.id===selectedJob.value.id)||selectedJob.value
-  else selectedJob.value=j.find((job:any)=>job.id===new URLSearchParams(location.search).get('job'))||null
-  if(!quiet)error.value=''
- }catch(e){
-  const msg=(e as Error).message
-  if(msg.includes('登录')){auth.value={...auth.value,user:null};return}
-  if(!quiet)error.value=msg
- }finally{loading.value=false}
+const fetchedAt=new Map<Resource,number>()
+const pendingResources=new Map<Resource,Promise<void>>()
+let dataGeneration=0,refreshSequence=0,polling=false
+let jobRevision:string|undefined,completedRevision:string|undefined
+
+function invalidateResources(){
+ dataGeneration++
+ fetchedAt.clear()
+ pendingResources.clear()
+ jobRevision=undefined
+ completedRevision=undefined
 }
+
+function resetResources(){
+ invalidateResources()
+ loadedResources.clear()
+ overview.value=null;settings.value=null
+ samples.value=[];jobs.value=[];versions.value=[];experiments.value=[];scenes.value=[];events.value=[]
+ selectedJob.value=null
+}
+
+function loadResource(key:Resource,maxAge:number):Promise<void>{
+ const pending=pendingResources.get(key)
+ if(pending)return pending
+ const fetched=fetchedAt.get(key)
+ if(fetched!==undefined&&Date.now()-fetched<maxAge)return Promise.resolve()
+ const generation=dataGeneration
+ const path=key==='settings'?'/settings':`/projects/${encodeURIComponent(project.value)}/${key==='overview'?'overview?include_jobs=false':key}`
+ const request:Promise<void>=api(path).then(result=>{
+  if(generation!==dataGeneration)return
+  resources[key].value=result
+  fetchedAt.set(key,Date.now())
+  loadedResources.add(key)
+  if(key==='overview'&&!versionForm.value.run_id&&result.runs.length)versionForm.value.run_id=result.runs[0].id
+  if(key==='jobs'){
+   const id=selectedJob.value?.id??new URLSearchParams(location.search).get('job')
+   selectedJob.value=result.find((job:any)=>job.id===id)??selectedJob.value
+  }
+ }).finally(()=>{
+  if(pendingResources.get(key)===request)pendingResources.delete(key)
+ })
+ pendingResources.set(key,request)
+ return request
+}
+
+async function refresh(quiet=false,maxAge=0){
+ if(!authReady.value||needsLogin.value){loading.value=false;return}
+ const sequence=quiet?refreshSequence:++refreshSequence
+ const generation=dataGeneration
+ if(!quiet){loading.value=true;error.value=''}
+ const keys=new Set<Resource>([...(pageResources[page.value]??[]),'settings'])
+ try{
+  await Promise.all([...keys].map(key=>loadResource(key,maxAge)))
+ }catch(e){
+  if(generation!==dataGeneration)return
+  const msg=(e as Error).message
+  if(msg.includes('登录')){resetResources();auth.value={...auth.value,user:null}}
+  else if(!quiet&&sequence===refreshSequence)error.value=msg
+ }finally{if(!quiet&&sequence===refreshSequence)loading.value=false}
+}
+
+async function pollProject(){
+ if(polling||document.hidden||busy.value||needsLogin.value||!authReady.value)return
+ polling=true
+ const generation=dataGeneration
+ try{
+  const {revision,completed_revision}=await api(`/projects/${encodeURIComponent(project.value)}/jobs/revision`)
+  if(generation!==dataGeneration)return
+  if(jobRevision&&revision!==jobRevision)fetchedAt.delete('jobs')
+  if(completedRevision&&completed_revision!==completedRevision){
+   for(const key of ['overview','samples','experiments','events','versions'] as const)fetchedAt.delete(key)
+  }
+  jobRevision=revision;completedRevision=completed_revision
+  await refresh(true,60_000)
+ }catch(e){
+  if(generation===dataGeneration&&(e as Error).message.includes('登录')){
+   resetResources();auth.value={...auth.value,user:null}
+  }
+ }finally{polling=false}
+}
+
+watch(project,resetResources,{flush:'sync'})
+watch(page,()=>{if(authReady.value&&!needsLogin.value)void refresh(false,30_000)})
+watch([page,samples],()=>{
+ if(page.value!=='samples'||!requestedSample)return
+ const hit=samples.value.find(item=>item.run_id===runFilter.value&&item.sample_id===requestedSample)
+ if(hit){requestedSample=null;openSample(hit)}
+})
 
 async function act(action:()=>Promise<any>,success='操作已完成'){
  if(!auth.value.user){auth.value={...auth.value,user:null};if(!needsLogin.value){openAuthModal();authError.value='请先登录工作台后再执行操作'}return}
  busy.value=true;error.value=''
- try{const result=await action();notify(success);await refresh(true);return result}catch(e){error.value=(e as Error).message}finally{busy.value=false}
+ try{const result=await action();notify(success);invalidateResources();await refresh(true);return result}catch(e){error.value=(e as Error).message}finally{busy.value=false}
 }
 
 async function authenticate(){
@@ -175,14 +255,19 @@ async function logout(){
  await api('/logout','POST')
  auth.value=await api('/auth')
  project.value='ai07'
- projects.value=[];overview.value=null;samples.value=[];jobs.value=[];versions.value=[];experiments.value=[];scenes.value=[];events.value=[];settings.value=null;selected.value=null;selectedJob.value=null;members.value=[];membersError.value=''
+ resetResources()
+ projects.value=[];selected.value=null;members.value=[];membersError.value=''
  if(!needsLogin.value){projects.value=await api('/projects');await refresh()}
 }
 
 function openSample(s:any){runFilter.value=s.run_id;showImport.value=false;selected.value=s}
-function openTaskSamples(run:string,review=false){
+async function openTaskSamples(run:string,review=false){
  go('samples');selectDatasetScene('all');runFilter.value=run;showImport.value=false
  if(!review)return
+ if(!loadedResources.has('samples')){
+  try{await loadResource('samples',30_000)}catch{return}
+  if(page.value!=='samples'||runFilter.value!==run)return
+ }
  if(samples.value.some(sample=>sample.run_id===run&&sample.review_status==='pending'))reviewNext()
  else notify('本批次没有待审核样本')
 }
@@ -367,7 +452,7 @@ async function createProject(){
  finally{projectBusy.value=false}
 }
 function onSceneCreated(created:any){
- if(created&&!scenes.value.some(s=>s.id===created.id))scenes.value=[...scenes.value,created]
+ if(created&&!scenes.value.some(s=>s.id===created.id))scenes.value=[...scenes.value,{...created,updated_at:Date.now()/1000}]
  notify(`已从预设新建场景「${created?.name||'新场景'}」`)
  void refresh(true)
 }
@@ -431,7 +516,7 @@ onMounted(async()=>{
    loading.value=false
   }
  }catch(e){authReady.value=true;error.value=(e as Error).message;loading.value=false}
- timer=setInterval(()=>{if(!busy.value&&!needsLogin.value&&authReady.value)refresh(true)},7000)
+ timer=setInterval(pollProject,7000)
 })
 onUnmounted(()=>{window.removeEventListener('hashchange',syncFromHash);clearInterval(timer);clearTimeout(toastTimer)})
 </script>
@@ -521,9 +606,9 @@ onUnmounted(()=>{window.removeEventListener('hashchange',syncFromHash);clearInte
      </div>
     </div>
     <div v-if="error" class="message error" role="alert"><AlertCircle :size="17"/><span>{{error}}</span><button class="icon-button" @click="error=''" aria-label="关闭"><X :size="15"/></button></div>
-    <div v-if="loading&&!overview" class="loading-state"><div v-for="i in 4" :key="i" class="skeleton"></div></div>
+    <div v-if="loading&&!pageReady" class="loading-state"><div v-for="i in 4" :key="i" class="skeleton"></div></div>
 
-    <div class="page-view" :key="page">
+    <div v-else class="page-view" :key="page">
     <template v-if="page==='overview'&&overview">
      <section class="hero-block compact-hero">
       <span class="kicker">FLAME WORKBENCH</span>
@@ -564,7 +649,7 @@ onUnmounted(()=>{window.removeEventListener('hashchange',syncFromHash);clearInte
 
     <template v-else-if="page==='scene-editor'"><SceneEditorPage :project="project"/></template>
     <template v-else-if="page==='simulation'||page==='generate'">
-     <FlameWorkbench :key="project" :project="project" :scenes="scenes" :runs="runs" :samples="samples" :can-build="canBuild" @samples="openTaskSamples" @sample="openTaskSample" @enhance="openSamplesForEnhance" @scene-created="onSceneCreated" @scene-deleted="onSceneDeleted">
+     <FlameWorkbench :key="project" :project="project" :scenes="scenes" :runs="runs" :samples="samples" :jobs="jobs" :jobs-loading="!loadedResources.has('jobs')&&loading" :can-build="canBuild" @samples="openTaskSamples" @sample="openTaskSample" @enhance="openSamplesForEnhance" @scene-created="onSceneCreated" @scene-deleted="onSceneDeleted" @jobs-changed="refresh(true)">
       <template #default="{chooseReference}">
        <RealReferences :project="project" :runs="runs" :samples="samples" :run-id="runFilter" @select="chooseReference"/>
       </template>
@@ -579,7 +664,7 @@ onUnmounted(()=>{window.removeEventListener('hashchange',syncFromHash);clearInte
      <DatasetScenes :samples="samples" :scene-for="sceneFor" :active="sceneFilter" @select="selectDatasetScene" @versions="openSceneVersions"/>
      <DiffusionEnhancement :key="`sd-${project}`" :project="project" :run-id="runFilter" :jobs="jobs" :busy="busy" :can-build="canBuild" :open-requested="enhancePanelRequested" :submit="(jobId,data)=>act(()=>api(`/projects/${project}/synthesis/jobs/${jobId}/enhance`,'POST',data),'SD 扩散增强任务已排队')" @open-run="id=>openTaskSamples(id)" @open-job="job=>{selectedJob=job;go('jobs')}"/>
      <BatchDetection :key="project" :project="project" :run-id="runFilter" :runs="runs" :jobs="jobs" :samples="samples" :busy="busy" :submit="data=>act(()=>api(`/projects/${project}/detection/jobs`,'POST',data),'真实批次检测已排队')"/>
-     <BatchWorkflow :runs="runs" :run-id="runFilter" :scenes="scenes" :samples="samples" @navigate="id=>{if(id==='versions'&&runFilter!=='all'){versionScope='batch';versionForm.run_id=runFilter}go(id)}" @review="reviewNext"/>
+     <BatchWorkflow :runs="runs" :run-id="runFilter" :samples="samples"/>
      <div v-if="referenceBatchLink" class="button-row"><a class="secondary small" :href="referenceBatchLink">用此批次建立真实参照 <ArrowRight :size="14"/></a></div>
      <section v-if="showImport" class="import-panel">
       <div class="section-heading">

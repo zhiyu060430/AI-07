@@ -81,8 +81,6 @@ from .payloads import require
 
 REQUESTS = {"total": 0, "errors": 0}
 started = time.time()
-REQUESTS = {"total": 0, "errors": 0}
-started = time.time()
 setup_lock = threading.Lock()
 ADMIN_ROLES = {"admin"}
 BUILDERS = {"admin", "researcher"}
@@ -407,9 +405,35 @@ def create_user(project: str, data: dict, user=Depends(current_user), db=Depends
 @app.get("/api/projects/{project}/scenes")
 def scenes(project: str, user=Depends(current_user), db=Depends(db_session)):
     access(db, user, project)
+    scene_id = Event.detail["scene"].as_string()
+    activity = (
+        select(scene_id.label("scene_id"), func.max(Event.created).label("updated_at"))
+        .where(
+            Event.project_id == project,
+            Event.action.in_(
+                (
+                    "保存场景",
+                    "更新三维场景",
+                    "创建模板场景",
+                    "新增可编辑场景模板",
+                    "创建原版功能验证场景",
+                    "创建独立验证场景",
+                    "创建视频验证场景",
+                    "登记独立三维编辑验证场景与任务",
+                )
+            ),
+        )
+        .group_by(scene_id)
+        .subquery()
+    )
+    rows = db.execute(
+        select(Scene, activity.c.updated_at)
+        .outerjoin(activity, activity.c.scene_id == Scene.id)
+        .where(Scene.project_id == project)
+    )
     return [
-        {"id": s.id, "name": s.name, "config": s.config}
-        for s in db.scalars(select(Scene).where(Scene.project_id == project))
+        {"id": scene.id, "name": scene.name, "config": scene.config, "updated_at": updated_at}
+        for scene, updated_at in rows
     ]
 
 
@@ -544,25 +568,32 @@ def get_scene_asset(
 
 
 @app.get("/api/projects/{project}/overview")
-def overview(project: str, user=Depends(current_user), db=Depends(db_session)):
+def overview(
+    project: str, user=Depends(current_user), db=Depends(db_session), include_jobs: bool = True
+):
     access(db, user, project)
     runs = list(
         db.scalars(select(Run).where(Run.project_id == project).order_by(Run.created.desc()))
     )
-    all_samples = [s for r in runs for s in sample_views(r)]
-    jobs = list(
-        db.scalars(
-            select(Job).where(Job.project_id == project).order_by(Job.created.desc()).limit(12)
-        )
+    run_samples = [(run, sample_views(run)) for run in runs]
+    all_samples = [sample for _, rows in run_samples for sample in rows]
+    recent_jobs = (
+        select(Job).where(Job.project_id == project).order_by(Job.created.desc()).limit(12)
+    )
+    jobs = list(db.scalars(recent_jobs)) if include_jobs else []
+    statuses = (
+        [job.status for job in jobs]
+        if include_jobs
+        else db.scalars(recent_jobs.with_only_columns(Job.status)).all()
     )
     return {
-        "runs": [run_view(r) for r in runs],
+        "runs": [run_view(run, rows) for run, rows in run_samples],
         "samples": len(all_samples),
         "approved": sum(s["review_status"] == "approved" for s in all_samples),
         "pending": sum(s["review_status"] == "pending" for s in all_samples),
         "enhanced": sum(s["source"] == "diffusion" for s in all_samples),
         "real": sum(s["source"] == "real" for s in all_samples),
-        "running": sum(j.status in {"queued", "running"} for j in jobs),
+        "running": sum(status in {"queued", "running"} for status in statuses),
         "jobs": [job_view(j) for j in jobs],
         "featured": sorted(all_samples, key=lambda s: s["route"] != "physics")[:6],
         "curve": next((c for r in runs if (c := hrr_curve(r))), []),
@@ -580,10 +611,12 @@ def samples(project: str, user=Depends(current_user), db=Depends(db_session)):
 @app.get("/api/runs/{id}/samples/{sample_id}/{kind}")
 def image(id: str, sample_id: str, kind: str, user=Depends(current_user), db=Depends(db_session)):
     run = scoped(db, Run, id, user)
-    sample = next((s for s in sample_views(run) if s["sample_id"] == sample_id), None)
+    root = root_for(run)
+    manifest = read_json(root / "manifest.json")
+    sample = next((s for s in manifest.get("samples", []) if s["sample_id"] == sample_id), None)
     if not sample or kind not in {"image", "mask"} or not sample.get(kind):
         raise HTTPException(404, "图像不存在")
-    return FileResponse(resolve_artifact(root_for(run), sample[kind]), media_type="image/png")
+    return FileResponse(resolve_artifact(root, sample[kind]), media_type="image/png")
 
 
 @app.post("/api/runs/{id}/review")
@@ -609,7 +642,9 @@ def review_sample(id: str, data: dict, user=Depends(current_user), db=Depends(db
         decision=data["decision"],
     )
     db.commit()
-    return {"ok": True}
+    from .label_bridge import status as label_status
+
+    return {"ok": True, "label_studio": label_status(db, run)}
 
 
 @app.post("/api/runs/{id}/real-scene")
@@ -773,6 +808,22 @@ def jobs(project: str, user=Depends(current_user), db=Depends(db_session)):
             select(Job).where(Job.project_id == project).order_by(Job.created.desc()).limit(100)
         )
     ]
+
+
+@app.get("/api/projects/{project}/jobs/revision")
+def jobs_revision(project: str, user=Depends(current_user), db=Depends(db_session)):
+    access(db, user, project)
+    rows = db.execute(
+        select(Job.id, Job.updated, Job.status)
+        .where(Job.project_id == project)
+        .order_by(Job.created.desc())
+        .limit(100)
+    ).all()
+    completed = [(id, status) for id, _, status in rows if status not in {"queued", "running"}]
+    return {
+        "revision": hashlib.sha256(repr(rows).encode()).hexdigest(),
+        "completed_revision": hashlib.sha256(repr(completed).encode()).hexdigest(),
+    }
 
 
 def enqueue(db, project, user, payload, kind="generate"):
@@ -1936,21 +1987,47 @@ def evaluate(project: str, data: dict, user=Depends(current_user), db=Depends(db
             raise ValueError("需选择当前项目内不同的真实/合成批次")
         if real.route != "real":
             raise ValueError("真实参照必须是已登记来源和授权的真实导入数据")
-        if min(len(sample_views(real)), len(sample_views(synthetic))) < 2:
-            raise ValueError("每组至少2张图；少量样本的FID只能作诊断")
+        if synthetic.route != "physics":
+            raise ValueError("合成参照必须来自物理/扩散合成批次；程序预览不能用于 FID")
+        # Freeze only human-approved, structurally valid images so the legacy
+        # entry cannot evaluate un-reviewed files directly from the run directory.
+        from fire_modeling.evaluation_data import freeze_reviewed
+
+        evaluation_id = uid()
+        relative = f"artifacts/platform/evaluation-inputs/{evaluation_id}"
+        base = ROOT / relative
+        with review_lock:
+            frozen_real = freeze_reviewed(root_for(real), base / "real")
+            frozen_synthetic = freeze_reviewed(root_for(synthetic), base / "synthetic")
         payload = {
             **data,
-            "real_path": real.relative_path + "/images",
-            "synthetic_path": synthetic.relative_path + "/images",
+            "real_path": relative + "/real/images",
+            "synthetic_path": relative + "/synthetic/images",
             "evaluation_snapshot": {
                 "real_run": real.id,
                 "real_run_name": real.name,
                 "synthetic_run": synthetic.id,
                 "synthetic_run_name": synthetic.name,
                 "view": "whole",
+                "review_gate": True,
+                "real_snapshot_sha256": sha256(base / "real/snapshot.json"),
+                "synthetic_snapshot_sha256": sha256(base / "synthetic/snapshot.json"),
+                "counts": {
+                    "real": len(frozen_real["samples"]),
+                    "synthetic": len(frozen_synthetic["samples"]),
+                },
             },
             "idempotency_key": uid(),
         }
+        audit(
+            db,
+            project,
+            user.username,
+            "冻结FID评价输入",
+            real_run=real.id,
+            synthetic_run=synthetic.id,
+            evaluation=evaluation_id,
+        )
         return enqueue(db, project, user, payload, "fid")
     else:
         raise ValueError("请选择物理误差、走势、检测或 FID 评价")

@@ -147,6 +147,9 @@ def sample_views(run):
         for source in manifest.get("source_cases", [])
         if source.get("id") and source.get("config")
     }
+    simulation_job_id = (
+        root.parent.name if (root.parent / "physics/web/simulation.json").is_file() else None
+    )
     for s in manifest.get("samples", []):
         r = reviews.get(s["sample_id"])
         check = checks.get(s["sample_id"])
@@ -165,9 +168,7 @@ def sample_views(run):
                 "fire_source_count": 1 + sum(bool(p.get("ignition")) for p in placements)
                 if case
                 else None,
-                "simulation_job_id": root.parent.name
-                if (root.parent / "physics/web/simulation.json").is_file()
-                else None,
+                "simulation_job_id": simulation_job_id,
                 "review": r,
                 "review_status": r["decision"] if r else "pending",
                 "boxes": r["boxes"] if r else s["boxes"],
@@ -181,8 +182,9 @@ def sample_views(run):
     return samples
 
 
-def run_view(run):
-    samples = sample_views(run)
+def run_view(run, samples=None):
+    if samples is None:
+        samples = sample_views(run)
     return {
         "id": run.id,
         "name": run.name,

@@ -377,6 +377,24 @@ def test_review_rejects_invalid_boxes_and_changed_image(client):
     assert client.post(f"/api/runs/{s['run_id']}/quality").json()["count"] == 2
 
 
+def test_review_response_reports_label_studio_state(client):
+    login(client)
+    s = sample(client)
+    response = client.post(
+        f"/api/runs/{s['run_id']}/review",
+        json={"sample_id": s["sample_id"], "decision": "approved", "boxes": s["boxes"]},
+    )
+    assert response.status_code == 200, response.text
+    assert response.json()["label_studio"] == {
+        "connected": False,
+        "project_id": None,
+        "url": None,
+        "reviewed": 1,
+        "pending_sync": 1,
+        "mode": "platform_review_backend_sync",
+    }
+
+
 def test_publish_cannot_bypass_review_or_overwrite(client):
     login(client)
     s = sample(client)
