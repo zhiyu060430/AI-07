@@ -18,7 +18,8 @@ def launcher(tmp_path):
     (project / "scripts").mkdir()
     for name in ("start.ps1", "start.sh"):
         shutil.copy2(source / name, project / name)
-    shutil.copy2(source / "scripts/portable-init.py", project / "scripts/portable-init.py")
+    for name in ("portable-init.py", "portable-runtime-check.py"):
+        shutil.copy2(source / "scripts" / name, project / "scripts" / name)
     binary = tmp_path / "bin"
     binary.mkdir()
     log = tmp_path / "docker.jsonl"
@@ -40,6 +41,9 @@ elif a[:1]==['run']:
         print('AI07_DB_PASSWORD=test-only-password\\nAI07_LS_PASSWORD=test-only-password\\nAI07_LS_TOKEN=test-only-token\\nAI07_WEB_PORT=3000\\nAI07_API_PORT=8092\\nAI07_LS_PORT=8082\\nAI07_GPU='+os.getenv('AI07_GPU','0'))
     else:print('ready')
 elif a[:1]==['compose']:
+    if 'run' in a and a[-1]=='-':
+        sys.stdin.read()
+        print('ready')
     if 'build' in a:
         if mode=='cached':raise AssertionError('Cached startup must not build')
         previous=[json.loads(x) for x in log.read_text().splitlines()][:-1]

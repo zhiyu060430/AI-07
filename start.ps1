@@ -83,14 +83,16 @@ if($env:AI07_GPU -eq '1'){
     $env:AI07_WORKER_BASE_IMAGE="${Project}-gpu:local"
     $composeArgs+=@('-f','compose.portable.gpu.yaml')
 }else{$env:AI07_WORKER_BASE_IMAGE="${Project}-api:local"}
+$localCompose=".cache/compose.$Project.yaml"
+if(Test-Path -LiteralPath $localCompose -PathType Leaf){$composeArgs+=@('-f',$localCompose)}
 function Invoke-Compose {Invoke-Docker @composeArgs @args}
 function Build-Compose {Invoke-DockerDownload -CommandArguments ($composeArgs+$args)}
 function Test-PreparedRuntime {
     foreach($image in @("${Project}-api:local","${Project}-web:local","${Project}-worker:local")){
         if(-not(Test-LocalImage $image)){return $false}
     }
-    $probe="import os,importlib.util;from pathlib import Path;gpu=os.getenv('AI07_CHECK_GPU')=='1';cuda=bool(__import__('torch').version.cuda) if importlib.util.find_spec('torch') else False;paths=['/app/artifacts/scene-assets/library/wooden_crate_01.glb'];paths+=['/app/models/sd15/model_index.json','/app/models/sd15/unet/diffusion_pytorch_model.fp16.safetensors','/app/models/controlnet-depth/config.json','/app/models/controlnet-depth/diffusion_pytorch_model.fp16.safetensors','/app/models/yolo11n.pt','/app/artifacts/torch-cache/hub/checkpoints/pt_inception-2015-12-05-6726825d.pth'] if gpu else [];print('ready' if cuda==gpu and all(Path(p).is_file() for p in paths) else 'missing')"
-    $result=& docker run --rm --pull never --entrypoint python -e "AI07_CHECK_GPU=$env:AI07_GPU" --mount "type=volume,source=${Project}_models,target=/app/models,readonly" --mount "type=volume,source=${Project}_artifacts,target=/app/artifacts,readonly" "${Project}-worker:local" -c $probe
+    $result=Get-Content -LiteralPath "$projectRoot/scripts/portable-runtime-check.py" -Raw |
+        & docker @composeArgs run --rm -T --no-deps --pull never -e "AI07_CHECK_GPU=$env:AI07_GPU" --entrypoint python worker -
     if($LASTEXITCODE -ne 0){throw 'Cannot check the prepared runtime'}
     return $result -eq 'ready'
 }
