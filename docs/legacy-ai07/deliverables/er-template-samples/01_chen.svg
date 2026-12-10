@@ -1,0 +1,65 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="720" viewBox="0 0 1280 720">
+<title>Chen 记号法 ER 示例</title>
+<rect width="100%" height="100%" fill="#ffffff"/>
+<g font-family="Microsoft YaHei, Segoe UI, sans-serif" fill="#1f2937" stroke-linejoin="round">
+<text x="640.0" y="44" font-size="23" font-weight="bold" text-anchor="middle" fill="#1d4ed8">① Chen 记号法（实体矩形 / 属性椭圆 / 联系菱形）</text>
+<text x="640.0" y="74" font-size="15" font-weight="normal" text-anchor="middle" fill="#6b7280">示例模型：项目—样本—标注修订</text>
+<rect x="130" y="330" width="220" height="76" rx="4" fill="#eef4ff" stroke="#374151" stroke-width="1.8"/>
+<text x="240" y="375" font-size="18" font-weight="bold" text-anchor="middle" fill="#1f2937">项目</text>
+<text x="240" y="397" font-size="12" font-weight="normal" text-anchor="middle" fill="#6b7280">Project</text>
+<rect x="530" y="330" width="220" height="76" rx="4" fill="#eef4ff" stroke="#374151" stroke-width="1.8"/>
+<text x="640" y="375" font-size="18" font-weight="bold" text-anchor="middle" fill="#1f2937">样本</text>
+<text x="640" y="397" font-size="12" font-weight="normal" text-anchor="middle" fill="#6b7280">Sample</text>
+<rect x="930" y="330" width="220" height="76" rx="4" fill="#eef4ff" stroke="#374151" stroke-width="1.8"/>
+<text x="1040" y="375" font-size="18" font-weight="bold" text-anchor="middle" fill="#1f2937">标注修订</text>
+<text x="1040" y="397" font-size="12" font-weight="normal" text-anchor="middle" fill="#6b7280">AnnotationRevision</text>
+<ellipse cx="170" cy="165" rx="62" ry="26" fill="#ffffff" stroke="#374151" stroke-width="1.4"/>
+<text x="170" y="170" font-size="14" font-weight="bold" text-anchor="middle" fill="#1f2937" text-decoration="underline">项目ID</text>
+<line x1="170" y1="191" x2="170" y2="330" stroke="#374151" stroke-width="1.2" stroke-dasharray="4 3"/>
+<ellipse cx="330" cy="165" rx="62" ry="26" fill="#ffffff" stroke="#374151" stroke-width="1.4"/>
+<text x="330" y="170" font-size="14" font-weight="normal" text-anchor="middle" fill="#1f2937">名称</text>
+<line x1="330" y1="191" x2="330" y2="330" stroke="#374151" stroke-width="1.2" stroke-dasharray="4 3"/>
+<ellipse cx="170" cy="560" rx="62" ry="26" fill="#ffffff" stroke="#374151" stroke-width="1.4"/>
+<text x="170" y="565" font-size="14" font-weight="normal" text-anchor="middle" fill="#1f2937">负责人ID</text>
+<line x1="170" y1="534" x2="170" y2="406" stroke="#374151" stroke-width="1.2" stroke-dasharray="4 3"/>
+<ellipse cx="330" cy="560" rx="62" ry="26" fill="#ffffff" stroke="#374151" stroke-width="1.4"/>
+<text x="330" y="565" font-size="14" font-weight="normal" text-anchor="middle" fill="#1f2937">创建时间</text>
+<line x1="330" y1="534" x2="330" y2="406" stroke="#374151" stroke-width="1.2" stroke-dasharray="4 3"/>
+<ellipse cx="560" cy="165" rx="62" ry="26" fill="#ffffff" stroke="#374151" stroke-width="1.4"/>
+<text x="560" y="170" font-size="14" font-weight="bold" text-anchor="middle" fill="#1f2937" text-decoration="underline">样本ID</text>
+<line x1="560" y1="191" x2="560" y2="330" stroke="#374151" stroke-width="1.2" stroke-dasharray="4 3"/>
+<ellipse cx="720" cy="165" rx="62" ry="26" fill="#ffffff" stroke="#374151" stroke-width="1.4"/>
+<text x="720" y="170" font-size="14" font-weight="normal" text-anchor="middle" fill="#1f2937">来源类型</text>
+<line x1="720" y1="191" x2="720" y2="330" stroke="#374151" stroke-width="1.2" stroke-dasharray="4 3"/>
+<ellipse cx="560" cy="560" rx="62" ry="26" fill="#ffffff" stroke="#374151" stroke-width="1.4"/>
+<text x="560" y="565" font-size="14" font-weight="normal" text-anchor="middle" fill="#1f2937">宽度</text>
+<line x1="560" y1="534" x2="560" y2="406" stroke="#374151" stroke-width="1.2" stroke-dasharray="4 3"/>
+<ellipse cx="720" cy="560" rx="62" ry="26" fill="#ffffff" stroke="#374151" stroke-width="1.4"/>
+<text x="720" y="565" font-size="14" font-weight="normal" text-anchor="middle" fill="#1f2937">高度</text>
+<line x1="720" y1="534" x2="720" y2="406" stroke="#374151" stroke-width="1.2" stroke-dasharray="4 3"/>
+<ellipse cx="960" cy="165" rx="62" ry="26" fill="#ffffff" stroke="#374151" stroke-width="1.4"/>
+<text x="960" y="170" font-size="14" font-weight="bold" text-anchor="middle" fill="#1f2937" text-decoration="underline">修订ID</text>
+<line x1="960" y1="191" x2="960" y2="330" stroke="#374151" stroke-width="1.2" stroke-dasharray="4 3"/>
+<ellipse cx="1120" cy="165" rx="62" ry="26" fill="#ffffff" stroke="#374151" stroke-width="1.4"/>
+<text x="1120" y="170" font-size="14" font-weight="normal" text-anchor="middle" fill="#1f2937">版本号</text>
+<line x1="1120" y1="191" x2="1120" y2="330" stroke="#374151" stroke-width="1.2" stroke-dasharray="4 3"/>
+<ellipse cx="960" cy="560" rx="62" ry="26" fill="#ffffff" stroke="#374151" stroke-width="1.4"/>
+<text x="960" y="565" font-size="14" font-weight="normal" text-anchor="middle" fill="#1f2937">修订来源</text>
+<line x1="960" y1="534" x2="960" y2="406" stroke="#374151" stroke-width="1.2" stroke-dasharray="4 3"/>
+<ellipse cx="1120" cy="560" rx="62" ry="26" fill="#ffffff" stroke="#374151" stroke-width="1.4"/>
+<text x="1120" y="565" font-size="14" font-weight="normal" text-anchor="middle" fill="#1f2937">创建时间</text>
+<line x1="1120" y1="534" x2="1120" y2="406" stroke="#374151" stroke-width="1.2" stroke-dasharray="4 3"/>
+<polygon points="440,324.0 506.0,368 440,412.0 374.0,368" fill="#fff7e6" stroke="#374151" stroke-width="1.8"/>
+<text x="440" y="374" font-size="17" font-weight="bold" text-anchor="middle" fill="#1f2937">包含</text>
+<polygon points="840,324.0 906.0,368 840,412.0 774.0,368" fill="#fff7e6" stroke="#374151" stroke-width="1.8"/>
+<text x="840" y="374" font-size="17" font-weight="bold" text-anchor="middle" fill="#1f2937">修订</text>
+<line x1="350" y1="368" x2="374" y2="368" stroke="#374151" stroke-width="1.6"/>
+<line x1="506" y1="368" x2="530" y2="368" stroke="#374151" stroke-width="1.6"/>
+<line x1="750" y1="368" x2="774" y2="368" stroke="#374151" stroke-width="1.6"/>
+<line x1="906" y1="368" x2="930" y2="368" stroke="#374151" stroke-width="1.6"/>
+<text x="362" y="356" font-size="16" font-weight="bold" text-anchor="middle" fill="#1f2937">1</text>
+<text x="518" y="356" font-size="16" font-weight="bold" text-anchor="middle" fill="#1f2937">N</text>
+<text x="762" y="356" font-size="16" font-weight="bold" text-anchor="middle" fill="#1f2937">1</text>
+<text x="918" y="356" font-size="16" font-weight="bold" text-anchor="middle" fill="#1f2937">N</text>
+<text x="80" y="660" font-size="14" font-weight="normal" text-anchor="start" fill="#6b7280">主键属性加下划线；连线端标注 1 : N 基数。</text>
+</g></svg>

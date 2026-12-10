@@ -1,0 +1,38 @@
+{
+  "Markdown 段落覆盖": {
+    "ok": true,
+    "detail": "0 段缺失"
+  },
+  "Markdown 图片引用": {
+    "ok": true,
+    "detail": "5 张"
+  },
+  "DOCX 段落覆盖": {
+    "ok": true,
+    "detail": "0 段缺失"
+  },
+  "DOCX 表格数": {
+    "ok": true,
+    "detail": 57
+  },
+  "DOCX 图片数": {
+    "ok": true,
+    "detail": 5
+  },
+  "PDF 段落覆盖": {
+    "ok": true,
+    "detail": "0 段缺失"
+  },
+  "PDF 页数": {
+    "ok": true,
+    "detail": 50
+  },
+  "PDF 图片数": {
+    "ok": true,
+    "detail": 5
+  },
+  "PDF 目录页码": {
+    "ok": true,
+    "detail": "0 条不一致"
+  }
+}

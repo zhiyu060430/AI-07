@@ -1,5 +1,5 @@
 {
-  "date": "2026-10-18",
+  "date": "2026-12-10",
   "kind": "design_artifact_validation_not_software_acceptance",
   "pages": [
     {
@@ -151,7 +151,7 @@
     "Ten exported pages visually inspected; global ER export scale reduced to correct clipping",
     "Some bound-edge/waypoint routing heuristics remain warnings; intentional forks and ordinary crossings are not dependency nodes",
     "DDL is a proposed schema; not applied to PostgreSQL",
-    "OpenAPI is a proposed contract; HTTP endpoints not implemented",
-    "SRS unchanged; this does not certify algorithm metrics or full product acceptance"
+    "OpenAPI is a proposed contract; the runtime contract is generated separately in openapi.current.json",
+    "SRS V1.8 hash verified; target design artifacts remain the evolution baseline and do not certify algorithm metrics, runtime schema or full product acceptance"
   ]
 }

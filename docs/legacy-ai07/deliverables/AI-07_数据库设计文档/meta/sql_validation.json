@@ -1,0 +1,67 @@
+{
+  "ok": true,
+  "checks": {
+    "tables==24": {
+      "ok": true,
+      "detail": 24
+    },
+    "columns==202": {
+      "ok": true,
+      "detail": 202
+    },
+    "table_comments==24": {
+      "ok": true,
+      "detail": 24
+    },
+    "column_comments==202": {
+      "ok": true,
+      "detail": 202
+    },
+    "every_column_commented": {
+      "ok": true,
+      "detail": []
+    },
+    "foreign_keys_valid": {
+      "ok": true,
+      "detail": {
+        "count": 38,
+        "errors": []
+      }
+    },
+    "unique_constraints==32": {
+      "ok": true,
+      "detail": 32
+    },
+    "checks==17": {
+      "ok": true,
+      "detail": 17
+    },
+    "every_table_has_pk": {
+      "ok": true,
+      "detail": []
+    },
+    "indexes==30": {
+      "ok": true,
+      "detail": 30
+    },
+    "indexes_valid": {
+      "ok": true,
+      "detail": []
+    },
+    "no_trailing_comma": {
+      "ok": true,
+      "detail": true
+    },
+    "balanced_parens": {
+      "ok": true,
+      "detail": [
+        228,
+        228
+      ]
+    },
+    "no_placeholder": {
+      "ok": true,
+      "detail": true
+    }
+  }
+}

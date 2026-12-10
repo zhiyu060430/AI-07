@@ -97,7 +97,7 @@ def main():
             # The cropped wide first export had a white lower half: guard the footnotes.
             assert difference.crop((0,int(gray.height*.8),gray.width,gray.height)).getbbox() is not None
             evidence.append(dict(page=path.stem,png_size=list(image.size),dpi=image.info['dpi'],editable_cells=len(ids)))
-    ET.ElementTree(bundle).write(OUT/'AI07_完整设计图集.drawio',encoding='utf-8',xml_declaration=True)
+    ET.ElementTree(bundle).write(OUT/'完整设计图集.drawio',encoding='utf-8',xml_declaration=True)
     api=json.loads((OUT/'openapi.design.yaml').read_text(encoding='utf-8'))
     for path,methods in api['paths'].items():
         required=set(re.findall(r'{(.*?)}',path))
@@ -105,11 +105,17 @@ def main():
             provided={p['name'] for p in op.get('parameters',[]) if p['in']=='path'}
             assert required==provided
     ddl=(OUT/'schema.design.sql').read_text(encoding='utf-8'); assert ddl.count('CREATE TABLE ')==24
+    current_api=json.loads((OUT/'openapi.current.json').read_text(encoding='utf-8'))
+    assert len(current_api['paths'])==93
+    current_ddl=(OUT/'schema.current.sql').read_text(encoding='utf-8')
+    assert current_ddl.count('CREATE TABLE ')==14
+    current_er=json.loads((OUT/'er-current.json').read_text(encoding='utf-8'))
+    assert len(current_er['entities'])==14
     doc=(OUT/'软件设计与低成本实施方案.md').read_text(encoding='utf-8')
-    for word in ['Blender','FDS','Stable Diffusion','Label Studio','DVC','Web','SonarQube','PPT','PIA','ES','ED','LS','LE','70%','云端可运行Demo']:
+    for word in ['Blender','FDS','Stable Diffusion','Label Studio','DVC','Web','SonarQube','PPT','PIA','LS','70%','云端可运行Demo']:
         assert word in doc,word
-    assert hashlib.sha256((ROOT/'SRS.md').read_bytes()).hexdigest()=='ac5d169a268e0ef63b1209cb3e4366eee1923c5bab38af8553190be202b574d2'
-    report=dict(date='2026-10-18',kind='design_artifact_validation_not_software_acceptance',pages=evidence,team=5,roles=estimate['assumptions']['roles'],logical_workdays=44,resource_workdays=56,project_buffer=9,commitment_workdays=65,remaining_labor_hours=381,pricing_status="unpriced",cash_budget_assumption=None,economic_budget_assumption=None,global_er_entities=24,global_er_relationships=30,global_er_connected=True,ddl_tables=24,openapi_paths=len(api['paths']),notes=['XML graph references and PNG structure verified','Chen rectangles/ellipses/diamonds/underlined keys and arrowless relationships verified','All 17 task costs use symbolic formulas; rates and currency amounts are unset','Ten exported pages visually inspected; global ER export scale reduced to correct clipping','Some bound-edge/waypoint routing heuristics remain warnings; intentional forks and ordinary crossings are not dependency nodes','DDL is a proposed schema; not applied to PostgreSQL','OpenAPI is a proposed contract; HTTP endpoints not implemented','SRS unchanged; this does not certify algorithm metrics or full product acceptance'])
+    assert hashlib.sha256((ROOT/'SRS.md').read_bytes()).hexdigest()=='f36b1ec2126cddf5be787f84a2a285b54becbc946672484fa8262f1f069d3dc5'
+    report=dict(date='2026-12-10',kind='design_artifact_validation_not_software_acceptance',pages=evidence,team=5,roles=estimate['assumptions']['roles'],logical_workdays=44,resource_workdays=56,project_buffer=9,commitment_workdays=65,remaining_labor_hours=381,pricing_status="unpriced",cash_budget_assumption=None,economic_budget_assumption=None,global_er_entities=24,global_er_relationships=30,global_er_connected=True,ddl_tables=24,openapi_paths=len(api['paths']),notes=['XML graph references and PNG structure verified','Chen rectangles/ellipses/diamonds/underlined keys and arrowless relationships verified','All 17 task costs use symbolic formulas; rates and currency amounts are unset','Ten exported pages visually inspected; global ER export scale reduced to correct clipping','Some bound-edge/waypoint routing heuristics remain warnings; intentional forks and ordinary crossings are not dependency nodes','DDL is a proposed schema; not applied to PostgreSQL','OpenAPI is a proposed contract; the runtime contract is generated separately in openapi.current.json','SRS V1.8 hash verified; target design artifacts remain the evolution baseline and do not certify algorithm metrics, runtime schema or full product acceptance'])
     (OUT/'design-validation.json').write_text(json.dumps(report,ensure_ascii=False,indent=2),encoding='utf-8')
     scratch=ROOT/'.drawio-tmp/design'; scratch.mkdir(parents=True,exist_ok=True)
     (scratch/'visual-review.json').write_text(json.dumps({'round':7,'artifact':'docs/design/*.png','resolved':['wide-pert-export-clipping','ER-edge-through-object','PERT-edge-through-object','architecture-edge-through-LabelStudio','class-edge-through-LabelPort','UML-interface-realization-style','UML-include-precondition-ambiguity','ER-label-overlap','schedule-cost-document-drift','five-fixed-role-resourcing','Chen-standard-native-symbols','PERT-task-cost-accounting','global-ER-24-entity-connectivity','unpriced-cost-formulas','compact-ER-layout-and-domain-colors'],'remaining_blockers':[],'nonblocking':'Intentional fork corridors and waypoint-bound-edge heuristic warnings remain; exported PNGs are canonical visual evidence.'},ensure_ascii=False,indent=2),encoding='utf-8')

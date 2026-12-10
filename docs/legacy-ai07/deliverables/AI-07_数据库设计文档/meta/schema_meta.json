@@ -1,0 +1,3044 @@
+{
+  "tables": [
+    {
+      "name": "user_account",
+      "cn": "用户账户",
+      "purpose": "平台登录主体。邮箱唯一，口令仅保存哈希；停用账户保留历史审计。",
+      "group": "账户与权限",
+      "columns": [
+        {
+          "name": "id",
+          "type": "uuid",
+          "nullable": false,
+          "default": null,
+          "constraints": [
+            "PK"
+          ],
+          "meaning": "用户主键",
+          "example": "3f2b6c1e-8a4d-4c7e-9b21-5d6f7a8b9c01",
+          "is_pk": true,
+          "is_fk": false
+        },
+        {
+          "name": "email",
+          "type": "text",
+          "nullable": false,
+          "default": null,
+          "constraints": [
+            "NOT NULL",
+            "UNIQUE"
+          ],
+          "meaning": "登录邮箱",
+          "example": "rev@ai07.local",
+          "is_pk": false,
+          "is_fk": false
+        },
+        {
+          "name": "password_hash",
+          "type": "text",
+          "nullable": false,
+          "default": null,
+          "constraints": [
+            "NOT NULL"
+          ],
+          "meaning": "口令哈希",
+          "example": "$argon2id$v=19$m=65536,t=3,p=4$...",
+          "is_pk": false,
+          "is_fk": false
+        },
+        {
+          "name": "disabled",
+          "type": "boolean",
+          "nullable": false,
+          "default": "false",
+          "constraints": [
+            "NOT NULL",
+            "DEFAULT false"
+          ],
+          "meaning": "是否停用",
+          "example": "false",
+          "is_pk": false,
+          "is_fk": false
+        }
+      ],
+      "constraints": []
+    },
+    {
+      "name": "project",
+      "cn": "项目",
+      "purpose": "数据隔离与授权根。全部业务表以 project_id 做项目隔离。",
+      "group": "账户与权限",
+      "columns": [
+        {
+          "name": "id",
+          "type": "uuid",
+          "nullable": false,
+          "default": null,
+          "constraints": [
+            "PK"
+          ],
+          "meaning": "主键标识",
+          "example": "3f2b6c1e-8a4d-4c7e-9b21-5d6f7a8b9c01",
+          "is_pk": true,
+          "is_fk": false
+        },
+        {
+          "name": "name",
+          "type": "text",
+          "nullable": false,
+          "default": null,
+          "constraints": [
+            "NOT NULL"
+          ],
+          "meaning": "名称",
+          "example": "室内木堆火焰 v1",
+          "is_pk": false,
+          "is_fk": false
+        },
+        {
+          "name": "owner_id",
+          "type": "uuid",
+          "nullable": false,
+          "default": null,
+          "constraints": [
+            "NOT NULL"
+          ],
+          "meaning": "项目负责人（用户）",
+          "example": "b1c2d3e4-f5a6-4b7c-8d9e-0f1a2b3c4d5e",
+          "is_pk": false,
+          "is_fk": false
+        },
+        {
+          "name": "created_at",
+          "type": "timestamptz",
+          "nullable": false,
+          "default": "now()",
+          "constraints": [
+            "NOT NULL",
+            "DEFAULT now()"
+          ],
+          "meaning": "创建时间",
+          "example": "2026-11-19 10:20:31+08",
+          "is_pk": false,
+          "is_fk": false
+        }
+      ],
+      "constraints": []
+    },
+    {
+      "name": "project_member",
+      "cn": "项目成员",
+      "purpose": "用户在项目内的角色映射，角色限定为 admin/builder/reviewer。",
+      "group": "账户与权限",
+      "columns": [
+        {
+          "name": "project_id",
+          "type": "uuid",
+          "nullable": false,
+          "default": null,
+          "constraints": [
+            "NOT NULL",
+            "复合主键"
+          ],
+          "meaning": "所属项目标识（项目隔离）",
+          "example": "7c9e1a52-3b84-4d0f-8e61-2a4b6c8d0e13",
+          "is_pk": true,
+          "is_fk": false
+        },
+        {
+          "name": "user_id",
+          "type": "uuid",
+          "nullable": false,
+          "default": null,
+          "constraints": [
+            "NOT NULL",
+            "复合主键"
+          ],
+          "meaning": "用户标识",
+          "example": "b1c2d3e4-f5a6-4b7c-8d9e-0f1a2b3c4d5e",
+          "is_pk": true,
+          "is_fk": false
+        },
+        {
+          "name": "role",
+          "type": "text",
+          "nullable": false,
+          "default": null,
+          "constraints": [
+            "NOT NULL"
+          ],
+          "meaning": "项目角色：admin/builder/reviewer",
+          "example": "reviewer",
+          "is_pk": false,
+          "is_fk": false
+        }
+      ],
+      "constraints": [
+        "PRIMARY KEY(project_id,user_id)"
+      ]
+    },
+    {
+      "name": "source_record",
+      "cn": "数据来源",
+      "purpose": "真实或公开数据的来源、许可、再分发许可与 PII 评估记录。",
+      "group": "数据治理",
+      "columns": [
+        {
+          "name": "id",
+          "type": "uuid",
+          "nullable": false,
+          "default": null,
+          "constraints": [
+            "PK",
+            "复合唯一"
+          ],
+          "meaning": "主键标识",
+          "example": "3f2b6c1e-8a4d-4c7e-9b21-5d6f7a8b9c01",
+          "is_pk": true,
+          "is_fk": false
+        },
+        {
+          "name": "project_id",
+          "type": "uuid",
+          "nullable": false,
+          "default": null,
+          "constraints": [
+            "NOT NULL",
+            "复合唯一"
+          ],
+          "meaning": "所属项目标识（项目隔离）",
+          "example": "7c9e1a52-3b84-4d0f-8e61-2a4b6c8d0e13",
+          "is_pk": false,
+          "is_fk": false
+        },
+        {
+          "name": "uri",
+          "type": "text",
+          "nullable": false,
+          "default": null,
+          "constraints": [
+            "NOT NULL"
+          ],
+          "meaning": "来源地址或存储 URI",
+          "example": "https://example.org/datasets/fire-real-01",
+          "is_pk": false,
+          "is_fk": false
+        },
+        {
+          "name": "license_id",
+          "type": "text",
+          "nullable": false,
+          "default": null,
+          "constraints": [
+            "NOT NULL"
+          ],
+          "meaning": "许可证标识",
+          "example": "CC-BY-4.0",
+          "is_pk": false,
+          "is_fk": false
+        },
+        {
+          "name": "redistribution_allowed",
+          "type": "boolean",
+          "nullable": false,
+          "default": "false",
+          "constraints": [
+            "NOT NULL",
+            "DEFAULT false"
+          ],
+          "meaning": "是否允许再分发",
+          "example": "true",
+          "is_pk": false,
+          "is_fk": false
+        },
+        {
+          "name": "pii_assessment",
+          "type": "jsonb",
+          "nullable": false,
+          "default": null,
+          "constraints": [
+            "NOT NULL"
+          ],
+          "meaning": "PII 评估结论（JSON）",
+          "example": "{\"contains_pii\": false, \"reviewer\": \"伦理组\"}",
+          "is_pk": false,
+          "is_fk": false
+        },
+        {
+          "name": "ethics_record_uri",
+          "type": "text",
+          "nullable": true,
+          "default": null,
+          "constraints": [],
+          "meaning": "伦理审查记录地址",
+          "example": "s3://ai07/ethics/2026-014.pdf",
+          "is_pk": false,
+          "is_fk": false
+        },
+        {
+          "name": "source_sha256",
+          "type": "text",
+          "nullable": true,
+          "default": null,
+          "constraints": [],
+          "meaning": "来源内容 SHA-256",
+          "example": "9f2c...a71d",
+          "is_pk": false,
+          "is_fk": false
+        }
+      ],
+      "constraints": [
+        "UNIQUE(project_id,id)"
+      ]
+    },
+    {
+      "name": "model_asset",
+      "cn": "模型资产",
+      "purpose": "基础模型或权重资产的版本、内容哈希与存储位置。",
+      "group": "数据治理",
+      "columns": [
+        {
+          "name": "id",
+          "type": "uuid",
+          "nullable": false,
+          "default": null,
+          "constraints": [
+            "PK",
+            "复合唯一"
+          ],
+          "meaning": "主键标识",
+          "example": "3f2b6c1e-8a4d-4c7e-9b21-5d6f7a8b9c01",
+          "is_pk": true,
+          "is_fk": false
+        },
+        {
+          "name": "project_id",
+          "type": "uuid",
+          "nullable": false,
+          "default": null,
+          "constraints": [
+            "NOT NULL",
+            "复合唯一",
+            "FK→source_record(project_id,id)"
+          ],
+          "meaning": "所属项目标识（项目隔离）",
+          "example": "7c9e1a52-3b84-4d0f-8e61-2a4b6c8d0e13",
+          "is_pk": false,
+          "is_fk": true
+        },
+        {
+          "name": "source_id",
+          "type": "uuid",
+          "nullable": false,
+          "default": null,
+          "constraints": [
+            "NOT NULL",
+            "FK→source_record(project_id,id)"
+          ],
+          "meaning": "数据来源标识",
+          "example": "1a2b3c4d-5e6f-4a7b-8c9d-0e1f2a3b4c5d",
+          "is_pk": false,
+          "is_fk": true
+        },
+        {
+          "name": "name",
+          "type": "text",
+          "nullable": false,
+          "default": null,
+          "constraints": [
+            "NOT NULL"
+          ],
+          "meaning": "名称",
+          "example": "室内木堆火焰 v1",
+          "is_pk": false,
+          "is_fk": false
+        },
+        {
+          "name": "revision",
+          "type": "text",
+          "nullable": false,
+          "default": null,
+          "constraints": [
+            "NOT NULL"
+          ],
+          "meaning": "修订号",
+          "example": "3",
+          "is_pk": false,
+          "is_fk": false
+        },
+        {
+          "name": "sha256",
+          "type": "text",
+          "nullable": false,
+          "default": null,
+          "constraints": [
+            "NOT NULL"
+          ],
+          "meaning": "内容 SHA-256",
+          "example": "4d8a...c20f",
+          "is_pk": false,
+          "is_fk": false
+        },
+        {
+          "name": "storage_uri",
+          "type": "text",
+          "nullable": false,
+          "default": null,
+          "constraints": [
+            "NOT NULL"
+          ],
+          "meaning": "对象存储位置",
+          "example": "s3://ai07/artifacts/4d8a...c20f.png",
+          "is_pk": false,
+          "is_fk": false
+        }
+      ],
+      "constraints": [
+        "UNIQUE(project_id,id)",
+        "FOREIGN KEY(project_id,source_id) REFERENCES source_record(project_id,id)"
+      ]
+    },
+    {
+      "name": "scene_config",
+      "cn": "场景配置",
+      "purpose": "FDS/Blender 场景参数的可冻结修订版本，配置本体为 JSON。",
+      "group": "生成链路",
+      "columns": [
+        {
+          "name": "id",
+          "type": "uuid",
+          "nullable": false,
+          "default": null,
+          "constraints": [
+            "PK",
+            "复合唯一"
+          ],
+          "meaning": "主键标识",
+          "example": "3f2b6c1e-8a4d-4c7e-9b21-5d6f7a8b9c01",
+          "is_pk": true,
+          "is_fk": false
+        },
+        {
+          "name": "project_id",
+          "type": "uuid",
+          "nullable": false,
+          "default": null,
+          "constraints": [
+            "NOT NULL",
+            "复合唯一",
+            "复合唯一"
+          ],
+          "meaning": "所属项目标识（项目隔离）",
+          "example": "7c9e1a52-3b84-4d0f-8e61-2a4b6c8d0e13",
+          "is_pk": false,
+          "is_fk": false
+        },
+        {
+          "name": "name",
+          "type": "text",
+          "nullable": false,
+          "default": null,
+          "constraints": [
+            "NOT NULL",
+            "复合唯一"
+          ],
+          "meaning": "名称",
+          "example": "室内木堆火焰 v1",
+          "is_pk": false,
+          "is_fk": false
+        },
+        {
+          "name": "config",
+          "type": "jsonb",
+          "nullable": false,
+          "default": null,
+          "constraints": [
+            "NOT NULL"
+          ],
+          "meaning": "配置正文（JSON）",
+          "example": "{\"room\": \"10x8x3\", \"fuel\": \"wood\"}",
+          "is_pk": false,
+          "is_fk": false
+        },
+        {
+          "name": "config_sha256",
+          "type": "text",
+          "nullable": false,
+          "default": null,
+          "constraints": [
+            "NOT NULL"
+          ],
+          "meaning": "配置内容哈希",
+          "example": "ab12...9f30",
+          "is_pk": false,
+          "is_fk": false
+        },
+        {
+          "name": "revision",
+          "type": "integer",
+          "nullable": false,
+          "default": null,
+          "constraints": [
+            "NOT NULL",
+            "复合唯一"
+          ],
+          "meaning": "修订号",
+          "example": "3",
+          "is_pk": false,
+          "is_fk": false
+        }
+      ],
+      "constraints": [
+        "UNIQUE(project_id,name,revision)",
+        "UNIQUE(project_id,id)"
+      ]
+    },
+    {
+      "name": "worker_node",
+      "cn": "计算节点",
+      "purpose": "注册的算法 Worker 及其能力声明、心跳与停用状态。",
+      "group": "生成链路",
+      "columns": [
+        {
+          "name": "id",
+          "type": "uuid",
+          "nullable": false,
+          "default": null,
+          "constraints": [
+            "PK",
+            "复合唯一"
+          ],
+          "meaning": "主键标识",
+          "example": "3f2b6c1e-8a4d-4c7e-9b21-5d6f7a8b9c01",
+          "is_pk": true,
+          "is_fk": false
+        },
+        {
+          "name": "project_id",
+          "type": "uuid",
+          "nullable": false,
+          "default": null,
+          "constraints": [
+            "NOT NULL",
+            "复合唯一"
+          ],
+          "meaning": "所属项目标识（项目隔离）",
+          "example": "7c9e1a52-3b84-4d0f-8e61-2a4b6c8d0e13",
+          "is_pk": false,
+          "is_fk": false
+        },
+        {
+          "name": "service_user_id",
+          "type": "uuid",
+          "nullable": false,
+          "default": null,
+          "constraints": [
+            "NOT NULL"
+          ],
+          "meaning": "Worker 服务账户",
+          "example": "c9d0e1f2-a3b4-4c5d-8e6f-7a8b9c0d1e2f",
+          "is_pk": false,
+          "is_fk": false
+        },
+        {
+          "name": "capabilities",
+          "type": "jsonb",
+          "nullable": false,
+          "default": null,
+          "constraints": [
+            "NOT NULL"
+          ],
+          "meaning": "能力声明（JSON）",
+          "example": "[\"fds\", \"blender\", \"diffusion\"]",
+          "is_pk": false,
+          "is_fk": false
+        },
+        {
+          "name": "last_heartbeat",
+          "type": "timestamptz",
+          "nullable": true,
+          "default": null,
+          "constraints": [],
+          "meaning": "最近心跳时间",
+          "example": "2026-11-19 10:31:02+08",
+          "is_pk": false,
+          "is_fk": false
+        },
+        {
+          "name": "disabled",
+          "type": "boolean",
+          "nullable": false,
+          "default": "false",
+          "constraints": [
+            "NOT NULL",
+            "DEFAULT false"
+          ],
+          "meaning": "是否停用",
+          "example": "false",
+          "is_pk": false,
+          "is_fk": false
+        }
+      ],
+      "constraints": [
+        "UNIQUE(project_id,id)"
+      ]
+    },
+    {
+      "name": "job",
+      "cn": "任务",
+      "purpose": "一次建模/仿真/渲染/增强作业，含幂等键、状态机、租约与预算上限。",
+      "group": "生成链路",
+      "columns": [
+        {
+          "name": "id",
+          "type": "uuid",
+          "nullable": false,
+          "default": null,
+          "constraints": [
+            "PK",
+            "复合唯一"
+          ],
+          "meaning": "主键标识",
+          "example": "3f2b6c1e-8a4d-4c7e-9b21-5d6f7a8b9c01",
+          "is_pk": true,
+          "is_fk": false
+        },
+        {
+          "name": "project_id",
+          "type": "uuid",
+          "nullable": false,
+          "default": null,
+          "constraints": [
+            "NOT NULL",
+            "复合唯一",
+            "FK→scene_config(project_id,id)",
+            "FK→model_asset(project_id,id)",
+            "FK→worker_node(project_id,id)",
+            "复合唯一"
+          ],
+          "meaning": "所属项目标识（项目隔离）",
+          "example": "7c9e1a52-3b84-4d0f-8e61-2a4b6c8d0e13",
+          "is_pk": false,
+          "is_fk": true
+        },
+        {
+          "name": "scene_id",
+          "type": "uuid",
+          "nullable": true,
+          "default": null,
+          "constraints": [
+            "FK→scene_config(project_id,id)"
+          ],
+          "meaning": "场景配置标识",
+          "example": "2b3c4d5e-6f7a-4b8c-9d0e-1f2a3b4c5d6e",
+          "is_pk": false,
+          "is_fk": true
+        },
+        {
+          "name": "model_id",
+          "type": "uuid",
+          "nullable": true,
+          "default": null,
+          "constraints": [
+            "FK→model_asset(project_id,id)"
+          ],
+          "meaning": "模型资产标识",
+          "example": "5e6f7a8b-9c0d-4e1f-8a2b-3c4d5e6f7a8b",
+          "is_pk": false,
+          "is_fk": true
+        },
+        {
+          "name": "worker_id",
+          "type": "uuid",
+          "nullable": true,
+          "default": null,
+          "constraints": [
+            "FK→worker_node(project_id,id)"
+          ],
+          "meaning": "执行节点标识",
+          "example": "8b9c0d1e-2f3a-4b4c-9d5e-6f7a8b9c0d1e",
+          "is_pk": false,
+          "is_fk": true
+        },
+        {
+          "name": "idempotency_key",
+          "type": "text",
+          "nullable": false,
+          "default": null,
+          "constraints": [
+            "NOT NULL",
+            "复合唯一"
+          ],
+          "meaning": "幂等键",
+          "example": "job-20261119-room01-run03",
+          "is_pk": false,
+          "is_fk": false
+        },
+        {
+          "name": "status",
+          "type": "text",
+          "nullable": false,
+          "default": null,
+          "constraints": [
+            "NOT NULL"
+          ],
+          "meaning": "任务状态机：queued/running/retry_wait/succeeded/failed/cancel_requested/cancelled",
+          "example": "running",
+          "is_pk": false,
+          "is_fk": false
+        },
+        {
+          "name": "config_snapshot",
+          "type": "jsonb",
+          "nullable": false,
+          "default": null,
+          "constraints": [
+            "NOT NULL"
+          ],
+          "meaning": "任务配置快照（JSON）",
+          "example": "{\"physics\": \"fds\", \"renderer\": \"blender\"}",
+          "is_pk": false,
+          "is_fk": false
+        },
+        {
+          "name": "lease_generation",
+          "type": "integer",
+          "nullable": false,
+          "default": "0",
+          "constraints": [
+            "NOT NULL",
+            "DEFAULT 0"
+          ],
+          "meaning": "租约代数（防过期回调）",
+          "example": "2",
+          "is_pk": false,
+          "is_fk": false
+        },
+        {
+          "name": "lease_until",
+          "type": "timestamptz",
+          "nullable": true,
+          "default": null,
+          "constraints": [],
+          "meaning": "租约到期时间",
+          "example": "2026-11-19 10:40:00+08",
+          "is_pk": false,
+          "is_fk": false
+        },
+        {
+          "name": "heartbeat_at",
+          "type": "timestamptz",
+          "nullable": true,
+          "default": null,
+          "constraints": [],
+          "meaning": "执行心跳时间",
+          "example": "2026-11-19 10:30:55+08",
+          "is_pk": false,
+          "is_fk": false
+        },
+        {
+          "name": "cancel_requested",
+          "type": "boolean",
+          "nullable": false,
+          "default": "false",
+          "constraints": [
+            "NOT NULL",
+            "DEFAULT false"
+          ],
+          "meaning": "是否请求取消",
+          "example": "false",
+          "is_pk": false,
+          "is_fk": false
+        },
+        {
+          "name": "budget_limits",
+          "type": "jsonb",
+          "nullable": false,
+          "default": null,
+          "constraints": [
+            "NOT NULL"
+          ],
+          "meaning": "预算上限（JSON）",
+          "example": "{\"minutes\": 60, \"cny\": 12.5}",
+          "is_pk": false,
+          "is_fk": false
+        },
+        {
+          "name": "created_by",
+          "type": "uuid",
+          "nullable": false,
+          "default": null,
+          "constraints": [
+            "NOT NULL"
+          ],
+          "meaning": "创建人",
+          "example": "b1c2d3e4-f5a6-4b7c-8d9e-0f1a2b3c4d5e",
+          "is_pk": false,
+          "is_fk": false
+        },
+        {
+          "name": "created_at",
+          "type": "timestamptz",
+          "nullable": false,
+          "default": "now()",
+          "constraints": [
+            "NOT NULL",
+            "DEFAULT now()"
+          ],
+          "meaning": "创建时间",
+          "example": "2026-11-19 10:20:31+08",
+          "is_pk": false,
+          "is_fk": false
+        }
+      ],
+      "constraints": [
+        "UNIQUE(project_id,id)",
+        "FOREIGN KEY(project_id,scene_id) REFERENCES scene_config(project_id,id)",
+        "FOREIGN KEY(project_id,model_id) REFERENCES model_asset(project_id,id)",
+        "FOREIGN KEY(project_id,worker_id) REFERENCES worker_node(project_id,id)",
+        "CHECK(status IN ('queued','running','retry_wait','succeeded','failed','cancel_requested','cancelled'))",
+        "UNIQUE(project_id,idempotency_key)"
+      ]
+    },
+    {
+      "name": "job_stage",
+      "cn": "任务阶段",
+      "purpose": "任务内的阶段与尝试记录，保存镜像摘要、随机种子与输入输出清单哈希。",
+      "group": "生成链路",
+      "columns": [
+        {
+          "name": "id",
+          "type": "uuid",
+          "nullable": false,
+          "default": null,
+          "constraints": [
+            "PK",
+            "复合唯一"
+          ],
+          "meaning": "主键标识",
+          "example": "3f2b6c1e-8a4d-4c7e-9b21-5d6f7a8b9c01",
+          "is_pk": true,
+          "is_fk": false
+        },
+        {
+          "name": "project_id",
+          "type": "uuid",
+          "nullable": false,
+          "default": null,
+          "constraints": [
+            "NOT NULL",
+            "复合唯一",
+            "FK→job(project_id,id)",
+            "复合唯一"
+          ],
+          "meaning": "所属项目标识（项目隔离）",
+          "example": "7c9e1a52-3b84-4d0f-8e61-2a4b6c8d0e13",
+          "is_pk": false,
+          "is_fk": true
+        },
+        {
+          "name": "job_id",
+          "type": "uuid",
+          "nullable": false,
+          "default": null,
+          "constraints": [
+            "NOT NULL",
+            "FK→job(project_id,id)",
+            "复合唯一"
+          ],
+          "meaning": "所属任务标识",
+          "example": "3c4d5e6f-7a8b-4c9d-8e0f-1a2b3c4d5e6f",
+          "is_pk": false,
+          "is_fk": true
+        },
+        {
+          "name": "name",
+          "type": "text",
+          "nullable": false,
+          "default": null,
+          "constraints": [
+            "NOT NULL",
+            "复合唯一"
+          ],
+          "meaning": "阶段名：fds/blender/enhance/quality/export 等",
+          "example": "blender",
+          "is_pk": false,
+          "is_fk": false
+        },
+        {
+          "name": "attempt",
+          "type": "integer",
+          "nullable": false,
+          "default": null,
+          "constraints": [
+            "NOT NULL",
+            "复合唯一"
+          ],
+          "meaning": "尝试序号（从 1 起）",
+          "example": "1",
+          "is_pk": false,
+          "is_fk": false
+        },
+        {
+          "name": "status",
+          "type": "text",
+          "nullable": false,
+          "default": null,
+          "constraints": [
+            "NOT NULL"
+          ],
+          "meaning": "状态",
+          "example": "running",
+          "is_pk": false,
+          "is_fk": false
+        },
+        {
+          "name": "image_digest",
+          "type": "text",
+          "nullable": false,
+          "default": null,
+          "constraints": [
+            "NOT NULL"
+          ],
+          "meaning": "运行镜像摘要",
+          "example": "sha256:7c1e...b902",
+          "is_pk": false,
+          "is_fk": false
+        },
+        {
+          "name": "seed",
+          "type": "bigint",
+          "nullable": true,
+          "default": null,
+          "constraints": [],
+          "meaning": "随机种子",
+          "example": "20261119",
+          "is_pk": false,
+          "is_fk": false
+        },
+        {
+          "name": "input_manifest_sha",
+          "type": "text",
+          "nullable": false,
+          "default": null,
+          "constraints": [
+            "NOT NULL"
+          ],
+          "meaning": "输入清单哈希",
+          "example": "1f0a...62ce",
+          "is_pk": false,
+          "is_fk": false
+        },
+        {
+          "name": "output_manifest_sha",
+          "type": "text",
+          "nullable": true,
+          "default": null,
+          "constraints": [],
+          "meaning": "输出清单哈希",
+          "example": "8d7b...41af",
+          "is_pk": false,
+          "is_fk": false
+        },
+        {
+          "name": "log_uri",
+          "type": "text",
+          "nullable": true,
+          "default": null,
+          "constraints": [],
+          "meaning": "日志地址",
+          "example": "s3://ai07/logs/job-3c4d/stage-fds.log",
+          "is_pk": false,
+          "is_fk": false
+        },
+        {
+          "name": "started_at",
+          "type": "timestamptz",
+          "nullable": true,
+          "default": null,
+          "constraints": [],
+          "meaning": "开始时间",
+          "example": "2026-11-19 10:21:00+08",
+          "is_pk": false,
+          "is_fk": false
+        },
+        {
+          "name": "finished_at",
+          "type": "timestamptz",
+          "nullable": true,
+          "default": null,
+          "constraints": [],
+          "meaning": "结束时间",
+          "example": "2026-11-19 10:29:12+08",
+          "is_pk": false,
+          "is_fk": false
+        },
+        {
+          "name": "error",
+          "type": "jsonb",
+          "nullable": true,
+          "default": null,
+          "constraints": [],
+          "meaning": "错误详情（JSON）",
+          "example": "{\"code\": \"FDS_DIVERGED\", \"message\": \"...\"}",
+          "is_pk": false,
+          "is_fk": false
+        }
+      ],
+      "constraints": [
+        "UNIQUE(project_id,id)",
+        "FOREIGN KEY(project_id,job_id) REFERENCES job(project_id,id)",
+        "UNIQUE(project_id,job_id,name,attempt)"
+      ]
+    },
+    {
+      "name": "artifact",
+      "cn": "产物",
+      "purpose": "内容寻址文件（图像、视频、日志、导出包），以 SHA-256 与存储 URI 标识。",
+      "group": "生成链路",
+      "columns": [
+        {
+          "name": "id",
+          "type": "uuid",
+          "nullable": false,
+          "default": null,
+          "constraints": [
+            "PK",
+            "复合唯一"
+          ],
+          "meaning": "主键标识",
+          "example": "3f2b6c1e-8a4d-4c7e-9b21-5d6f7a8b9c01",
+          "is_pk": true,
+          "is_fk": false
+        },
+        {
+          "name": "project_id",
+          "type": "uuid",
+          "nullable": false,
+          "default": null,
+          "constraints": [
+            "NOT NULL",
+            "复合唯一",
+            "FK→job(project_id,id)"
+          ],
+          "meaning": "所属项目标识（项目隔离）",
+          "example": "7c9e1a52-3b84-4d0f-8e61-2a4b6c8d0e13",
+          "is_pk": false,
+          "is_fk": true
+        },
+        {
+          "name": "job_id",
+          "type": "uuid",
+          "nullable": true,
+          "default": null,
+          "constraints": [
+            "FK→job(project_id,id)"
+          ],
+          "meaning": "所属任务标识",
+          "example": "3c4d5e6f-7a8b-4c9d-8e0f-1a2b3c4d5e6f",
+          "is_pk": false,
+          "is_fk": true
+        },
+        {
+          "name": "kind",
+          "type": "text",
+          "nullable": false,
+          "default": null,
+          "constraints": [
+            "NOT NULL"
+          ],
+          "meaning": "产物类别：image/video/log/manifest/export 等",
+          "example": "image",
+          "is_pk": false,
+          "is_fk": false
+        },
+        {
+          "name": "sha256",
+          "type": "text",
+          "nullable": false,
+          "default": null,
+          "constraints": [
+            "NOT NULL"
+          ],
+          "meaning": "内容 SHA-256",
+          "example": "4d8a...c20f",
+          "is_pk": false,
+          "is_fk": false
+        },
+        {
+          "name": "storage_uri",
+          "type": "text",
+          "nullable": false,
+          "default": null,
+          "constraints": [
+            "NOT NULL"
+          ],
+          "meaning": "对象存储位置",
+          "example": "s3://ai07/artifacts/4d8a...c20f.png",
+          "is_pk": false,
+          "is_fk": false
+        },
+        {
+          "name": "bytes",
+          "type": "bigint",
+          "nullable": false,
+          "default": null,
+          "constraints": [
+            "NOT NULL"
+          ],
+          "meaning": "文件字节数",
+          "example": "2481600",
+          "is_pk": false,
+          "is_fk": false
+        },
+        {
+          "name": "created_at",
+          "type": "timestamptz",
+          "nullable": false,
+          "default": "now()",
+          "constraints": [
+            "NOT NULL",
+            "DEFAULT now()"
+          ],
+          "meaning": "创建时间",
+          "example": "2026-11-19 10:20:31+08",
+          "is_pk": false,
+          "is_fk": false
+        }
+      ],
+      "constraints": [
+        "UNIQUE(project_id,id)",
+        "FOREIGN KEY(project_id,job_id) REFERENCES job(project_id,id)"
+      ]
+    },
+    {
+      "name": "sample",
+      "cn": "样本",
+      "purpose": "数据集样本。记录来源类别、父样本、事件分组与尺寸，是标注与版本的锚点。",
+      "group": "标注与版本",
+      "columns": [
+        {
+          "name": "id",
+          "type": "uuid",
+          "nullable": false,
+          "default": null,
+          "constraints": [
+            "PK",
+            "复合唯一"
+          ],
+          "meaning": "主键标识",
+          "example": "3f2b6c1e-8a4d-4c7e-9b21-5d6f7a8b9c01",
+          "is_pk": true,
+          "is_fk": false
+        },
+        {
+          "name": "project_id",
+          "type": "uuid",
+          "nullable": false,
+          "default": null,
+          "constraints": [
+            "NOT NULL",
+            "复合唯一",
+            "FK→job(project_id,id)",
+            "FK→source_record(project_id,id)",
+            "FK→artifact(project_id,id)",
+            "FK→artifact(project_id,id)",
+            "FK→sample(project_id,id)"
+          ],
+          "meaning": "所属项目标识（项目隔离）",
+          "example": "7c9e1a52-3b84-4d0f-8e61-2a4b6c8d0e13",
+          "is_pk": false,
+          "is_fk": true
+        },
+        {
+          "name": "job_id",
+          "type": "uuid",
+          "nullable": true,
+          "default": null,
+          "constraints": [
+            "FK→job(project_id,id)"
+          ],
+          "meaning": "所属任务标识",
+          "example": "3c4d5e6f-7a8b-4c9d-8e0f-1a2b3c4d5e6f",
+          "is_pk": false,
+          "is_fk": true
+        },
+        {
+          "name": "source_id",
+          "type": "uuid",
+          "nullable": false,
+          "default": null,
+          "constraints": [
+            "NOT NULL",
+            "FK→source_record(project_id,id)"
+          ],
+          "meaning": "数据来源标识",
+          "example": "1a2b3c4d-5e6f-4a7b-8c9d-0e1f2a3b4c5d",
+          "is_pk": false,
+          "is_fk": true
+        },
+        {
+          "name": "image_artifact_id",
+          "type": "uuid",
+          "nullable": false,
+          "default": null,
+          "constraints": [
+            "NOT NULL",
+            "FK→artifact(project_id,id)"
+          ],
+          "meaning": "图像产物标识",
+          "example": "6f7a8b9c-0d1e-4f2a-8b3c-4d5e6f7a8b9c",
+          "is_pk": false,
+          "is_fk": true
+        },
+        {
+          "name": "mask_artifact_id",
+          "type": "uuid",
+          "nullable": true,
+          "default": null,
+          "constraints": [
+            "FK→artifact(project_id,id)"
+          ],
+          "meaning": "掩膜产物标识",
+          "example": "7a8b9c0d-1e2f-4a3b-8c4d-5e6f7a8b9c0d",
+          "is_pk": false,
+          "is_fk": true
+        },
+        {
+          "name": "parent_sample_id",
+          "type": "uuid",
+          "nullable": true,
+          "default": null,
+          "constraints": [
+            "FK→sample(project_id,id)"
+          ],
+          "meaning": "父样本标识（增强/派生）",
+          "example": "0d1e2f3a-4b5c-4d6e-8f7a-8b9c0d1e2f3a",
+          "is_pk": false,
+          "is_fk": true
+        },
+        {
+          "name": "group_id",
+          "type": "text",
+          "nullable": false,
+          "default": null,
+          "constraints": [
+            "NOT NULL"
+          ],
+          "meaning": "事件分组标识（防泄漏）",
+          "example": "event-2026-11-19-01",
+          "is_pk": false,
+          "is_fk": false
+        },
+        {
+          "name": "source_kind",
+          "type": "text",
+          "nullable": false,
+          "default": null,
+          "constraints": [
+            "NOT NULL"
+          ],
+          "meaning": "来源类别：real/fds_visual_proxy/visual_negative/diffusion/preview",
+          "example": "real",
+          "is_pk": false,
+          "is_fk": false
+        },
+        {
+          "name": "width",
+          "type": "integer",
+          "nullable": false,
+          "default": null,
+          "constraints": [
+            "NOT NULL"
+          ],
+          "meaning": "宽度（像素）",
+          "example": "1280",
+          "is_pk": false,
+          "is_fk": false
+        },
+        {
+          "name": "height",
+          "type": "integer",
+          "nullable": false,
+          "default": null,
+          "constraints": [
+            "NOT NULL"
+          ],
+          "meaning": "高度（像素）",
+          "example": "720",
+          "is_pk": false,
+          "is_fk": false
+        },
+        {
+          "name": "metadata",
+          "type": "jsonb",
+          "nullable": false,
+          "default": null,
+          "constraints": [
+            "NOT NULL"
+          ],
+          "meaning": "扩展元数据（JSON）",
+          "example": "{\"camera\": \"cam-01\", \"weather\": \"rain\"}",
+          "is_pk": false,
+          "is_fk": false
+        }
+      ],
+      "constraints": [
+        "UNIQUE(project_id,id)",
+        "FOREIGN KEY(project_id,job_id) REFERENCES job(project_id,id)",
+        "FOREIGN KEY(project_id,source_id) REFERENCES source_record(project_id,id)",
+        "FOREIGN KEY(project_id,image_artifact_id) REFERENCES artifact(project_id,id)",
+        "FOREIGN KEY(project_id,mask_artifact_id) REFERENCES artifact(project_id,id)",
+        "FOREIGN KEY(project_id,parent_sample_id) REFERENCES sample(project_id,id)",
+        "CHECK(source_kind IN ('real','fds_visual_proxy','visual_negative','diffusion','preview'))"
+      ]
+    },
+    {
+      "name": "annotation_revision",
+      "cn": "标签修订",
+      "purpose": "样本标注的不可变修订，绑定图像与标签哈希，可关联 Label Studio 标注。",
+      "group": "标注与版本",
+      "columns": [
+        {
+          "name": "id",
+          "type": "uuid",
+          "nullable": false,
+          "default": null,
+          "constraints": [
+            "PK",
+            "复合唯一",
+            "复合唯一"
+          ],
+          "meaning": "主键标识",
+          "example": "3f2b6c1e-8a4d-4c7e-9b21-5d6f7a8b9c01",
+          "is_pk": true,
+          "is_fk": false
+        },
+        {
+          "name": "project_id",
+          "type": "uuid",
+          "nullable": false,
+          "default": null,
+          "constraints": [
+            "NOT NULL",
+            "复合唯一",
+            "FK→sample(project_id,id)",
+            "复合唯一",
+            "复合唯一"
+          ],
+          "meaning": "所属项目标识（项目隔离）",
+          "example": "7c9e1a52-3b84-4d0f-8e61-2a4b6c8d0e13",
+          "is_pk": false,
+          "is_fk": true
+        },
+        {
+          "name": "sample_id",
+          "type": "uuid",
+          "nullable": false,
+          "default": null,
+          "constraints": [
+            "NOT NULL",
+            "FK→sample(project_id,id)",
+            "复合唯一",
+            "复合唯一"
+          ],
+          "meaning": "样本标识",
+          "example": "4d5e6f7a-8b9c-4d0e-9f1a-2b3c4d5e6f7a",
+          "is_pk": false,
+          "is_fk": true
+        },
+        {
+          "name": "revision",
+          "type": "integer",
+          "nullable": false,
+          "default": null,
+          "constraints": [
+            "NOT NULL",
+            "复合唯一"
+          ],
+          "meaning": "同一样本的标注修订序号",
+          "example": "2",
+          "is_pk": false,
+          "is_fk": false
+        },
+        {
+          "name": "origin",
+          "type": "text",
+          "nullable": false,
+          "default": null,
+          "constraints": [
+            "NOT NULL"
+          ],
+          "meaning": "标注来源：human/label_studio/import",
+          "example": "human",
+          "is_pk": false,
+          "is_fk": false
+        },
+        {
+          "name": "image_sha256",
+          "type": "text",
+          "nullable": false,
+          "default": null,
+          "constraints": [
+            "NOT NULL"
+          ],
+          "meaning": "送审图像哈希",
+          "example": "4d8a...c20f",
+          "is_pk": false,
+          "is_fk": false
+        },
+        {
+          "name": "labels_sha256",
+          "type": "text",
+          "nullable": false,
+          "default": null,
+          "constraints": [
+            "NOT NULL"
+          ],
+          "meaning": "标签内容哈希",
+          "example": "9e1c...04ba",
+          "is_pk": false,
+          "is_fk": false
+        },
+        {
+          "name": "label_studio_annotation_id",
+          "type": "text",
+          "nullable": true,
+          "default": null,
+          "constraints": [],
+          "meaning": "Label Studio 标注标识",
+          "example": "18273645",
+          "is_pk": false,
+          "is_fk": false
+        },
+        {
+          "name": "external_modified_at",
+          "type": "timestamptz",
+          "nullable": true,
+          "default": null,
+          "constraints": [],
+          "meaning": "外部标注修改时间",
+          "example": "2026-11-19 11:02:00+08",
+          "is_pk": false,
+          "is_fk": false
+        },
+        {
+          "name": "author_id",
+          "type": "uuid",
+          "nullable": true,
+          "default": null,
+          "constraints": [],
+          "meaning": "标注作者",
+          "example": "b1c2d3e4-f5a6-4b7c-8d9e-0f1a2b3c4d5e",
+          "is_pk": false,
+          "is_fk": false
+        },
+        {
+          "name": "created_at",
+          "type": "timestamptz",
+          "nullable": false,
+          "default": "now()",
+          "constraints": [
+            "NOT NULL",
+            "DEFAULT now()"
+          ],
+          "meaning": "创建时间",
+          "example": "2026-11-19 10:20:31+08",
+          "is_pk": false,
+          "is_fk": false
+        }
+      ],
+      "constraints": [
+        "UNIQUE(project_id,id)",
+        "FOREIGN KEY(project_id,sample_id) REFERENCES sample(project_id,id)",
+        "UNIQUE(project_id,sample_id,revision)",
+        "UNIQUE(project_id,sample_id,id)"
+      ]
+    },
+    {
+      "name": "label_box",
+      "cn": "标注框",
+      "purpose": "单个火焰标注框的像素坐标，类别固定为 fire。",
+      "group": "标注与版本",
+      "columns": [
+        {
+          "name": "id",
+          "type": "uuid",
+          "nullable": false,
+          "default": null,
+          "constraints": [
+            "PK",
+            "复合唯一"
+          ],
+          "meaning": "主键标识",
+          "example": "3f2b6c1e-8a4d-4c7e-9b21-5d6f7a8b9c01",
+          "is_pk": true,
+          "is_fk": false
+        },
+        {
+          "name": "project_id",
+          "type": "uuid",
+          "nullable": false,
+          "default": null,
+          "constraints": [
+            "NOT NULL",
+            "复合唯一",
+            "FK→annotation_revision(project_id,id)"
+          ],
+          "meaning": "所属项目标识（项目隔离）",
+          "example": "7c9e1a52-3b84-4d0f-8e61-2a4b6c8d0e13",
+          "is_pk": false,
+          "is_fk": true
+        },
+        {
+          "name": "annotation_revision_id",
+          "type": "uuid",
+          "nullable": false,
+          "default": null,
+          "constraints": [
+            "NOT NULL",
+            "FK→annotation_revision(project_id,id)"
+          ],
+          "meaning": "标注修订标识",
+          "example": "2f3a4b5c-6d7e-4f8a-9b0c-1d2e3f4a5b6c",
+          "is_pk": false,
+          "is_fk": true
+        },
+        {
+          "name": "class_name",
+          "type": "text",
+          "nullable": false,
+          "default": null,
+          "constraints": [
+            "NOT NULL"
+          ],
+          "meaning": "类别名，固定为 fire",
+          "example": "fire",
+          "is_pk": false,
+          "is_fk": false
+        },
+        {
+          "name": "x0",
+          "type": "double precision",
+          "nullable": false,
+          "default": null,
+          "constraints": [
+            "NOT NULL"
+          ],
+          "meaning": "左上角 x 坐标",
+          "example": "412.5",
+          "is_pk": false,
+          "is_fk": false
+        },
+        {
+          "name": "y0",
+          "type": "double precision",
+          "nullable": false,
+          "default": null,
+          "constraints": [
+            "NOT NULL"
+          ],
+          "meaning": "左上角 y 坐标",
+          "example": "180.0",
+          "is_pk": false,
+          "is_fk": false
+        },
+        {
+          "name": "x1",
+          "type": "double precision",
+          "nullable": false,
+          "default": null,
+          "constraints": [
+            "NOT NULL"
+          ],
+          "meaning": "右下角 x 坐标",
+          "example": "690.25",
+          "is_pk": false,
+          "is_fk": false
+        },
+        {
+          "name": "y1",
+          "type": "double precision",
+          "nullable": false,
+          "default": null,
+          "constraints": [
+            "NOT NULL"
+          ],
+          "meaning": "右下角 y 坐标",
+          "example": "540.0",
+          "is_pk": false,
+          "is_fk": false
+        }
+      ],
+      "constraints": [
+        "UNIQUE(project_id,id)",
+        "FOREIGN KEY(project_id,annotation_revision_id) REFERENCES annotation_revision(project_id,id)",
+        "CHECK(x0>=0 AND y0>=0 AND x1>x0 AND y1>y0)"
+      ]
+    },
+    {
+      "name": "review_decision",
+      "cn": "审核决定",
+      "purpose": "人工审核结论（通过/驳回），绑定送审图像哈希，防止旧图复用。",
+      "group": "标注与版本",
+      "columns": [
+        {
+          "name": "id",
+          "type": "uuid",
+          "nullable": false,
+          "default": null,
+          "constraints": [
+            "PK",
+            "复合唯一",
+            "复合唯一"
+          ],
+          "meaning": "主键标识",
+          "example": "3f2b6c1e-8a4d-4c7e-9b21-5d6f7a8b9c01",
+          "is_pk": true,
+          "is_fk": false
+        },
+        {
+          "name": "project_id",
+          "type": "uuid",
+          "nullable": false,
+          "default": null,
+          "constraints": [
+            "NOT NULL",
+            "复合唯一",
+            "FK→sample(project_id,id)",
+            "FK→annotation_revision(project_id,id)",
+            "FK→annotation_revision(project_id,sample_id,id)",
+            "复合唯一"
+          ],
+          "meaning": "所属项目标识（项目隔离）",
+          "example": "7c9e1a52-3b84-4d0f-8e61-2a4b6c8d0e13",
+          "is_pk": false,
+          "is_fk": true
+        },
+        {
+          "name": "sample_id",
+          "type": "uuid",
+          "nullable": false,
+          "default": null,
+          "constraints": [
+            "NOT NULL",
+            "FK→sample(project_id,id)",
+            "FK→annotation_revision(project_id,sample_id,id)",
+            "复合唯一"
+          ],
+          "meaning": "样本标识",
+          "example": "4d5e6f7a-8b9c-4d0e-9f1a-2b3c4d5e6f7a",
+          "is_pk": false,
+          "is_fk": true
+        },
+        {
+          "name": "annotation_revision_id",
+          "type": "uuid",
+          "nullable": false,
+          "default": null,
+          "constraints": [
+            "NOT NULL",
+            "FK→annotation_revision(project_id,id)",
+            "FK→annotation_revision(project_id,sample_id,id)",
+            "复合唯一"
+          ],
+          "meaning": "标注修订标识",
+          "example": "2f3a4b5c-6d7e-4f8a-9b0c-1d2e3f4a5b6c",
+          "is_pk": false,
+          "is_fk": true
+        },
+        {
+          "name": "reviewer_id",
+          "type": "uuid",
+          "nullable": false,
+          "default": null,
+          "constraints": [
+            "NOT NULL"
+          ],
+          "meaning": "审核人",
+          "example": "b1c2d3e4-f5a6-4b7c-8d9e-0f1a2b3c4d5e",
+          "is_pk": false,
+          "is_fk": false
+        },
+        {
+          "name": "decision",
+          "type": "text",
+          "nullable": false,
+          "default": null,
+          "constraints": [
+            "NOT NULL"
+          ],
+          "meaning": "审核结论：approved/rejected",
+          "example": "approved",
+          "is_pk": false,
+          "is_fk": false
+        },
+        {
+          "name": "image_sha256",
+          "type": "text",
+          "nullable": false,
+          "default": null,
+          "constraints": [
+            "NOT NULL"
+          ],
+          "meaning": "送审图像哈希",
+          "example": "4d8a...c20f",
+          "is_pk": false,
+          "is_fk": false
+        },
+        {
+          "name": "reason",
+          "type": "text",
+          "nullable": true,
+          "default": null,
+          "constraints": [],
+          "meaning": "审核意见",
+          "example": "火焰边界与烟羽符合场景",
+          "is_pk": false,
+          "is_fk": false
+        },
+        {
+          "name": "created_at",
+          "type": "timestamptz",
+          "nullable": false,
+          "default": "now()",
+          "constraints": [
+            "NOT NULL",
+            "DEFAULT now()"
+          ],
+          "meaning": "创建时间",
+          "example": "2026-11-19 10:20:31+08",
+          "is_pk": false,
+          "is_fk": false
+        }
+      ],
+      "constraints": [
+        "UNIQUE(project_id,id)",
+        "FOREIGN KEY(project_id,sample_id) REFERENCES sample(project_id,id)",
+        "FOREIGN KEY(project_id,annotation_revision_id) REFERENCES annotation_revision(project_id,id)",
+        "FOREIGN KEY(project_id,sample_id,annotation_revision_id) REFERENCES annotation_revision(project_id,sample_id,id)",
+        "UNIQUE(project_id,sample_id,annotation_revision_id,id)"
+      ]
+    },
+    {
+      "name": "quality_result",
+      "cn": "质量结果",
+      "purpose": "按规则版本计算的质检结果与指标明细。",
+      "group": "标注与版本",
+      "columns": [
+        {
+          "name": "id",
+          "type": "uuid",
+          "nullable": false,
+          "default": null,
+          "constraints": [
+            "PK",
+            "复合唯一",
+            "复合唯一"
+          ],
+          "meaning": "主键标识",
+          "example": "3f2b6c1e-8a4d-4c7e-9b21-5d6f7a8b9c01",
+          "is_pk": true,
+          "is_fk": false
+        },
+        {
+          "name": "project_id",
+          "type": "uuid",
+          "nullable": false,
+          "default": null,
+          "constraints": [
+            "NOT NULL",
+            "复合唯一",
+            "FK→sample(project_id,id)",
+            "FK→annotation_revision(project_id,id)",
+            "FK→annotation_revision(project_id,sample_id,id)",
+            "复合唯一"
+          ],
+          "meaning": "所属项目标识（项目隔离）",
+          "example": "7c9e1a52-3b84-4d0f-8e61-2a4b6c8d0e13",
+          "is_pk": false,
+          "is_fk": true
+        },
+        {
+          "name": "sample_id",
+          "type": "uuid",
+          "nullable": false,
+          "default": null,
+          "constraints": [
+            "NOT NULL",
+            "FK→sample(project_id,id)",
+            "FK→annotation_revision(project_id,sample_id,id)",
+            "复合唯一"
+          ],
+          "meaning": "样本标识",
+          "example": "4d5e6f7a-8b9c-4d0e-9f1a-2b3c4d5e6f7a",
+          "is_pk": false,
+          "is_fk": true
+        },
+        {
+          "name": "annotation_revision_id",
+          "type": "uuid",
+          "nullable": true,
+          "default": null,
+          "constraints": [
+            "FK→annotation_revision(project_id,id)",
+            "FK→annotation_revision(project_id,sample_id,id)",
+            "复合唯一"
+          ],
+          "meaning": "标注修订标识",
+          "example": "2f3a4b5c-6d7e-4f8a-9b0c-1d2e3f4a5b6c",
+          "is_pk": false,
+          "is_fk": true
+        },
+        {
+          "name": "rule_version",
+          "type": "text",
+          "nullable": false,
+          "default": null,
+          "constraints": [
+            "NOT NULL"
+          ],
+          "meaning": "质检规则版本",
+          "example": "quality-v1.2",
+          "is_pk": false,
+          "is_fk": false
+        },
+        {
+          "name": "passed",
+          "type": "boolean",
+          "nullable": false,
+          "default": null,
+          "constraints": [
+            "NOT NULL"
+          ],
+          "meaning": "是否通过质检",
+          "example": "true",
+          "is_pk": false,
+          "is_fk": false
+        },
+        {
+          "name": "metrics",
+          "type": "jsonb",
+          "nullable": false,
+          "default": null,
+          "constraints": [
+            "NOT NULL"
+          ],
+          "meaning": "质检指标（JSON）",
+          "example": "{\"iou_consistency\": 0.94, \"area_ratio\": 0.11}",
+          "is_pk": false,
+          "is_fk": false
+        },
+        {
+          "name": "created_at",
+          "type": "timestamptz",
+          "nullable": false,
+          "default": "now()",
+          "constraints": [
+            "NOT NULL",
+            "DEFAULT now()"
+          ],
+          "meaning": "创建时间",
+          "example": "2026-11-19 10:20:31+08",
+          "is_pk": false,
+          "is_fk": false
+        }
+      ],
+      "constraints": [
+        "UNIQUE(project_id,id)",
+        "FOREIGN KEY(project_id,sample_id) REFERENCES sample(project_id,id)",
+        "FOREIGN KEY(project_id,annotation_revision_id) REFERENCES annotation_revision(project_id,id)",
+        "FOREIGN KEY(project_id,sample_id,annotation_revision_id) REFERENCES annotation_revision(project_id,sample_id,id)",
+        "UNIQUE(project_id,sample_id,annotation_revision_id,id)"
+      ]
+    },
+    {
+      "name": "dataset_version",
+      "cn": "数据集版本",
+      "purpose": "可发布的数据集版本，含状态机、清单哈希、DVC 与代码提交。",
+      "group": "标注与版本",
+      "columns": [
+        {
+          "name": "id",
+          "type": "uuid",
+          "nullable": false,
+          "default": null,
+          "constraints": [
+            "PK",
+            "复合唯一"
+          ],
+          "meaning": "主键标识",
+          "example": "3f2b6c1e-8a4d-4c7e-9b21-5d6f7a8b9c01",
+          "is_pk": true,
+          "is_fk": false
+        },
+        {
+          "name": "project_id",
+          "type": "uuid",
+          "nullable": false,
+          "default": null,
+          "constraints": [
+            "NOT NULL",
+            "复合唯一",
+            "FK→dataset_version(project_id,id)",
+            "复合唯一"
+          ],
+          "meaning": "所属项目标识（项目隔离）",
+          "example": "7c9e1a52-3b84-4d0f-8e61-2a4b6c8d0e13",
+          "is_pk": false,
+          "is_fk": true
+        },
+        {
+          "name": "version",
+          "type": "text",
+          "nullable": false,
+          "default": null,
+          "constraints": [
+            "NOT NULL",
+            "复合唯一"
+          ],
+          "meaning": "项目内唯一的版本号",
+          "example": "v1.3",
+          "is_pk": false,
+          "is_fk": false
+        },
+        {
+          "name": "state",
+          "type": "text",
+          "nullable": false,
+          "default": null,
+          "constraints": [
+            "NOT NULL"
+          ],
+          "meaning": "版本状态机：draft/dvc_pending/published/failed",
+          "example": "published",
+          "is_pk": false,
+          "is_fk": false
+        },
+        {
+          "name": "manifest_sha256",
+          "type": "text",
+          "nullable": true,
+          "default": null,
+          "constraints": [],
+          "meaning": "版本清单哈希",
+          "example": "c7d8...5e21",
+          "is_pk": false,
+          "is_fk": false
+        },
+        {
+          "name": "dvc_commit",
+          "type": "text",
+          "nullable": true,
+          "default": null,
+          "constraints": [],
+          "meaning": "DVC 提交标识",
+          "example": "dvc-9a8b7c6",
+          "is_pk": false,
+          "is_fk": false
+        },
+        {
+          "name": "code_commit",
+          "type": "text",
+          "nullable": true,
+          "default": null,
+          "constraints": [],
+          "meaning": "代码提交标识",
+          "example": "6f2a91c",
+          "is_pk": false,
+          "is_fk": false
+        },
+        {
+          "name": "parent_version_id",
+          "type": "uuid",
+          "nullable": true,
+          "default": null,
+          "constraints": [
+            "FK→dataset_version(project_id,id)"
+          ],
+          "meaning": "父版本标识",
+          "example": "1b2c3d4e-5f6a-4b7c-8d9e-0f1a2b3c4d5e",
+          "is_pk": false,
+          "is_fk": true
+        },
+        {
+          "name": "release_error",
+          "type": "jsonb",
+          "nullable": true,
+          "default": null,
+          "constraints": [],
+          "meaning": "发布失败详情（JSON）",
+          "example": "{\"stage\": \"dvc_push\", \"message\": \"...\"}",
+          "is_pk": false,
+          "is_fk": false
+        },
+        {
+          "name": "created_at",
+          "type": "timestamptz",
+          "nullable": false,
+          "default": "now()",
+          "constraints": [
+            "NOT NULL",
+            "DEFAULT now()"
+          ],
+          "meaning": "创建时间",
+          "example": "2026-11-19 10:20:31+08",
+          "is_pk": false,
+          "is_fk": false
+        }
+      ],
+      "constraints": [
+        "UNIQUE(project_id,id)",
+        "FOREIGN KEY(project_id,parent_version_id) REFERENCES dataset_version(project_id,id)",
+        "CHECK(state IN ('draft','dvc_pending','published','failed'))",
+        "UNIQUE(project_id,version)"
+      ]
+    },
+    {
+      "name": "version_sample",
+      "cn": "版本样本项",
+      "purpose": "版本内冻结的样本项，锁定标注、审核、质量与划分，防止读取最新标签。",
+      "group": "标注与版本",
+      "columns": [
+        {
+          "name": "id",
+          "type": "uuid",
+          "nullable": false,
+          "default": null,
+          "constraints": [
+            "PK",
+            "复合唯一"
+          ],
+          "meaning": "主键标识",
+          "example": "3f2b6c1e-8a4d-4c7e-9b21-5d6f7a8b9c01",
+          "is_pk": true,
+          "is_fk": false
+        },
+        {
+          "name": "project_id",
+          "type": "uuid",
+          "nullable": false,
+          "default": null,
+          "constraints": [
+            "NOT NULL",
+            "复合唯一",
+            "FK→dataset_version(project_id,id)",
+            "FK→sample(project_id,id)",
+            "复合唯一",
+            "FK→annotation_revision(project_id,sample_id,id)",
+            "FK→review_decision(project_id,sample_id,annotation_revision_id,id)",
+            "FK→quality_result(project_id,sample_id,annotation_revision_id,id)"
+          ],
+          "meaning": "所属项目标识（项目隔离）",
+          "example": "7c9e1a52-3b84-4d0f-8e61-2a4b6c8d0e13",
+          "is_pk": false,
+          "is_fk": true
+        },
+        {
+          "name": "version_id",
+          "type": "uuid",
+          "nullable": false,
+          "default": null,
+          "constraints": [
+            "NOT NULL",
+            "FK→dataset_version(project_id,id)",
+            "复合唯一"
+          ],
+          "meaning": "数据集版本标识",
+          "example": "1b2c3d4e-5f6a-4b7c-8d9e-0f1a2b3c4d5e",
+          "is_pk": false,
+          "is_fk": true
+        },
+        {
+          "name": "sample_id",
+          "type": "uuid",
+          "nullable": false,
+          "default": null,
+          "constraints": [
+            "NOT NULL",
+            "FK→sample(project_id,id)",
+            "复合唯一",
+            "FK→annotation_revision(project_id,sample_id,id)",
+            "FK→review_decision(project_id,sample_id,annotation_revision_id,id)",
+            "FK→quality_result(project_id,sample_id,annotation_revision_id,id)"
+          ],
+          "meaning": "样本标识",
+          "example": "4d5e6f7a-8b9c-4d0e-9f1a-2b3c4d5e6f7a",
+          "is_pk": false,
+          "is_fk": true
+        },
+        {
+          "name": "annotation_revision_id",
+          "type": "uuid",
+          "nullable": false,
+          "default": null,
+          "constraints": [
+            "NOT NULL",
+            "FK→annotation_revision(project_id,sample_id,id)",
+            "FK→review_decision(project_id,sample_id,annotation_revision_id,id)",
+            "FK→quality_result(project_id,sample_id,annotation_revision_id,id)"
+          ],
+          "meaning": "标注修订标识",
+          "example": "2f3a4b5c-6d7e-4f8a-9b0c-1d2e3f4a5b6c",
+          "is_pk": false,
+          "is_fk": true
+        },
+        {
+          "name": "review_id",
+          "type": "uuid",
+          "nullable": false,
+          "default": null,
+          "constraints": [
+            "NOT NULL",
+            "FK→review_decision(project_id,sample_id,annotation_revision_id,id)"
+          ],
+          "meaning": "审核决定标识",
+          "example": "5b6c7d8e-9f0a-4b1c-8d2e-3f4a5b6c7d8e",
+          "is_pk": false,
+          "is_fk": true
+        },
+        {
+          "name": "quality_id",
+          "type": "uuid",
+          "nullable": false,
+          "default": null,
+          "constraints": [
+            "NOT NULL",
+            "FK→quality_result(project_id,sample_id,annotation_revision_id,id)"
+          ],
+          "meaning": "质检结果标识",
+          "example": "8e9f0a1b-2c3d-4e4f-8a5b-6c7d8e9f0a1b",
+          "is_pk": false,
+          "is_fk": true
+        },
+        {
+          "name": "split",
+          "type": "text",
+          "nullable": false,
+          "default": null,
+          "constraints": [
+            "NOT NULL"
+          ],
+          "meaning": "数据划分：train/val/test",
+          "example": "train",
+          "is_pk": false,
+          "is_fk": false
+        },
+        {
+          "name": "group_id",
+          "type": "text",
+          "nullable": false,
+          "default": null,
+          "constraints": [
+            "NOT NULL"
+          ],
+          "meaning": "事件分组标识（防泄漏）",
+          "example": "event-2026-11-19-01",
+          "is_pk": false,
+          "is_fk": false
+        },
+        {
+          "name": "image_sha256",
+          "type": "text",
+          "nullable": false,
+          "default": null,
+          "constraints": [
+            "NOT NULL"
+          ],
+          "meaning": "送审图像哈希",
+          "example": "4d8a...c20f",
+          "is_pk": false,
+          "is_fk": false
+        },
+        {
+          "name": "labels_sha256",
+          "type": "text",
+          "nullable": false,
+          "default": null,
+          "constraints": [
+            "NOT NULL"
+          ],
+          "meaning": "标签内容哈希",
+          "example": "9e1c...04ba",
+          "is_pk": false,
+          "is_fk": false
+        }
+      ],
+      "constraints": [
+        "UNIQUE(project_id,id)",
+        "FOREIGN KEY(project_id,version_id) REFERENCES dataset_version(project_id,id)",
+        "FOREIGN KEY(project_id,sample_id) REFERENCES sample(project_id,id)",
+        "UNIQUE(project_id,version_id,sample_id)",
+        "FOREIGN KEY(project_id,sample_id,annotation_revision_id) REFERENCES annotation_revision(project_id,sample_id,id)",
+        "FOREIGN KEY(project_id,sample_id,annotation_revision_id,review_id) REFERENCES review_decision(project_id,sample_id,annotation_revision_id,id)",
+        "FOREIGN KEY(project_id,sample_id,annotation_revision_id,quality_id) REFERENCES quality_result(project_id,sample_id,annotation_revision_id,id)"
+      ]
+    },
+    {
+      "name": "export_record",
+      "cn": "导出记录",
+      "purpose": "COCO/YOLO 导出记录与清单哈希，指向导出产物。",
+      "group": "标注与版本",
+      "columns": [
+        {
+          "name": "id",
+          "type": "uuid",
+          "nullable": false,
+          "default": null,
+          "constraints": [
+            "PK",
+            "复合唯一"
+          ],
+          "meaning": "主键标识",
+          "example": "3f2b6c1e-8a4d-4c7e-9b21-5d6f7a8b9c01",
+          "is_pk": true,
+          "is_fk": false
+        },
+        {
+          "name": "project_id",
+          "type": "uuid",
+          "nullable": false,
+          "default": null,
+          "constraints": [
+            "NOT NULL",
+            "复合唯一",
+            "FK→dataset_version(project_id,id)",
+            "FK→artifact(project_id,id)"
+          ],
+          "meaning": "所属项目标识（项目隔离）",
+          "example": "7c9e1a52-3b84-4d0f-8e61-2a4b6c8d0e13",
+          "is_pk": false,
+          "is_fk": true
+        },
+        {
+          "name": "version_id",
+          "type": "uuid",
+          "nullable": false,
+          "default": null,
+          "constraints": [
+            "NOT NULL",
+            "FK→dataset_version(project_id,id)"
+          ],
+          "meaning": "数据集版本标识",
+          "example": "1b2c3d4e-5f6a-4b7c-8d9e-0f1a2b3c4d5e",
+          "is_pk": false,
+          "is_fk": true
+        },
+        {
+          "name": "artifact_id",
+          "type": "uuid",
+          "nullable": false,
+          "default": null,
+          "constraints": [
+            "NOT NULL",
+            "FK→artifact(project_id,id)"
+          ],
+          "meaning": "产物标识",
+          "example": "6f7a8b9c-0d1e-4f2a-8b3c-4d5e6f7a8b9c",
+          "is_pk": false,
+          "is_fk": true
+        },
+        {
+          "name": "format",
+          "type": "text",
+          "nullable": false,
+          "default": null,
+          "constraints": [
+            "NOT NULL"
+          ],
+          "meaning": "导出格式：coco/yolo",
+          "example": "coco",
+          "is_pk": false,
+          "is_fk": false
+        },
+        {
+          "name": "manifest_sha256",
+          "type": "text",
+          "nullable": false,
+          "default": null,
+          "constraints": [
+            "NOT NULL"
+          ],
+          "meaning": "版本清单哈希",
+          "example": "c7d8...5e21",
+          "is_pk": false,
+          "is_fk": false
+        }
+      ],
+      "constraints": [
+        "UNIQUE(project_id,id)",
+        "FOREIGN KEY(project_id,version_id) REFERENCES dataset_version(project_id,id)",
+        "FOREIGN KEY(project_id,artifact_id) REFERENCES artifact(project_id,id)"
+      ]
+    },
+    {
+      "name": "experiment",
+      "cn": "评价实验",
+      "purpose": "物理误差、FID、检测对照或视觉复核实验的定义与参照。",
+      "group": "评价与治理",
+      "columns": [
+        {
+          "name": "id",
+          "type": "uuid",
+          "nullable": false,
+          "default": null,
+          "constraints": [
+            "PK",
+            "复合唯一"
+          ],
+          "meaning": "主键标识",
+          "example": "3f2b6c1e-8a4d-4c7e-9b21-5d6f7a8b9c01",
+          "is_pk": true,
+          "is_fk": false
+        },
+        {
+          "name": "project_id",
+          "type": "uuid",
+          "nullable": false,
+          "default": null,
+          "constraints": [
+            "NOT NULL",
+            "复合唯一",
+            "FK→model_asset(project_id,id)"
+          ],
+          "meaning": "所属项目标识（项目隔离）",
+          "example": "7c9e1a52-3b84-4d0f-8e61-2a4b6c8d0e13",
+          "is_pk": false,
+          "is_fk": true
+        },
+        {
+          "name": "model_id",
+          "type": "uuid",
+          "nullable": true,
+          "default": null,
+          "constraints": [
+            "FK→model_asset(project_id,id)"
+          ],
+          "meaning": "模型资产标识",
+          "example": "5e6f7a8b-9c0d-4e1f-8a2b-3c4d5e6f7a8b",
+          "is_pk": false,
+          "is_fk": true
+        },
+        {
+          "name": "kind",
+          "type": "text",
+          "nullable": false,
+          "default": null,
+          "constraints": [
+            "NOT NULL"
+          ],
+          "meaning": "实验类别：physical/fid/detection_pair/visual_review",
+          "example": "fid",
+          "is_pk": false,
+          "is_fk": false
+        },
+        {
+          "name": "config",
+          "type": "jsonb",
+          "nullable": false,
+          "default": null,
+          "constraints": [
+            "NOT NULL"
+          ],
+          "meaning": "配置正文（JSON）",
+          "example": "{\"room\": \"10x8x3\", \"fuel\": \"wood\"}",
+          "is_pk": false,
+          "is_fk": false
+        },
+        {
+          "name": "reference_uri",
+          "type": "text",
+          "nullable": true,
+          "default": null,
+          "constraints": [],
+          "meaning": "参照数据地址",
+          "example": "s3://ai07/real/hrr-2026-03.csv",
+          "is_pk": false,
+          "is_fk": false
+        },
+        {
+          "name": "reference_sha256",
+          "type": "text",
+          "nullable": true,
+          "default": null,
+          "constraints": [],
+          "meaning": "参照数据哈希",
+          "example": "3a4b...c5d6",
+          "is_pk": false,
+          "is_fk": false
+        },
+        {
+          "name": "status",
+          "type": "text",
+          "nullable": false,
+          "default": null,
+          "constraints": [
+            "NOT NULL"
+          ],
+          "meaning": "状态",
+          "example": "running",
+          "is_pk": false,
+          "is_fk": false
+        }
+      ],
+      "constraints": [
+        "UNIQUE(project_id,id)",
+        "FOREIGN KEY(project_id,model_id) REFERENCES model_asset(project_id,id)"
+      ]
+    },
+    {
+      "name": "experiment_arm",
+      "cn": "实验组",
+      "purpose": "实验内的一组训练/验证/测试版本、种子与预算/实际用量。",
+      "group": "评价与治理",
+      "columns": [
+        {
+          "name": "id",
+          "type": "uuid",
+          "nullable": false,
+          "default": null,
+          "constraints": [
+            "PK",
+            "复合唯一",
+            "复合唯一"
+          ],
+          "meaning": "主键标识",
+          "example": "3f2b6c1e-8a4d-4c7e-9b21-5d6f7a8b9c01",
+          "is_pk": true,
+          "is_fk": false
+        },
+        {
+          "name": "project_id",
+          "type": "uuid",
+          "nullable": false,
+          "default": null,
+          "constraints": [
+            "NOT NULL",
+            "复合唯一",
+            "复合唯一",
+            "FK→experiment(project_id,id)",
+            "FK→dataset_version(project_id,id)",
+            "FK→dataset_version(project_id,id)",
+            "FK→dataset_version(project_id,id)",
+            "复合唯一"
+          ],
+          "meaning": "所属项目标识（项目隔离）",
+          "example": "7c9e1a52-3b84-4d0f-8e61-2a4b6c8d0e13",
+          "is_pk": false,
+          "is_fk": true
+        },
+        {
+          "name": "experiment_id",
+          "type": "uuid",
+          "nullable": false,
+          "default": null,
+          "constraints": [
+            "NOT NULL",
+            "复合唯一",
+            "FK→experiment(project_id,id)",
+            "复合唯一"
+          ],
+          "meaning": "实验标识",
+          "example": "9a0b1c2d-3e4f-4a5b-8c6d-7e8f9a0b1c2d",
+          "is_pk": false,
+          "is_fk": true
+        },
+        {
+          "name": "train_version_id",
+          "type": "uuid",
+          "nullable": true,
+          "default": null,
+          "constraints": [
+            "FK→dataset_version(project_id,id)"
+          ],
+          "meaning": "训练集版本",
+          "example": "1b2c3d4e-5f6a-4b7c-8d9e-0f1a2b3c4d5e",
+          "is_pk": false,
+          "is_fk": true
+        },
+        {
+          "name": "val_version_id",
+          "type": "uuid",
+          "nullable": true,
+          "default": null,
+          "constraints": [
+            "FK→dataset_version(project_id,id)"
+          ],
+          "meaning": "验证集版本",
+          "example": "2c3d4e5f-6a7b-4c8d-9e0f-1a2b3c4d5e6f",
+          "is_pk": false,
+          "is_fk": true
+        },
+        {
+          "name": "test_version_id",
+          "type": "uuid",
+          "nullable": true,
+          "default": null,
+          "constraints": [
+            "FK→dataset_version(project_id,id)"
+          ],
+          "meaning": "测试集版本",
+          "example": "3d4e5f6a-7b8c-4d9e-8f0a-1b2c3d4e5f6a",
+          "is_pk": false,
+          "is_fk": true
+        },
+        {
+          "name": "name",
+          "type": "text",
+          "nullable": false,
+          "default": null,
+          "constraints": [
+            "NOT NULL",
+            "复合唯一"
+          ],
+          "meaning": "名称",
+          "example": "室内木堆火焰 v1",
+          "is_pk": false,
+          "is_fk": false
+        },
+        {
+          "name": "seed",
+          "type": "bigint",
+          "nullable": true,
+          "default": null,
+          "constraints": [],
+          "meaning": "随机种子",
+          "example": "20261119",
+          "is_pk": false,
+          "is_fk": false
+        },
+        {
+          "name": "initial_weight_sha256",
+          "type": "text",
+          "nullable": true,
+          "default": null,
+          "constraints": [],
+          "meaning": "初始权重哈希",
+          "example": "5f6a...7b8c",
+          "is_pk": false,
+          "is_fk": false
+        },
+        {
+          "name": "training_budget",
+          "type": "jsonb",
+          "nullable": true,
+          "default": null,
+          "constraints": [],
+          "meaning": "训练预算（JSON）",
+          "example": "{\"epochs\": 50, \"batch\": 8}",
+          "is_pk": false,
+          "is_fk": false
+        },
+        {
+          "name": "actual_usage",
+          "type": "jsonb",
+          "nullable": true,
+          "default": null,
+          "constraints": [],
+          "meaning": "实际用量（JSON）",
+          "example": "{\"epochs\": 48, \"gpu_minutes\": 96}",
+          "is_pk": false,
+          "is_fk": false
+        }
+      ],
+      "constraints": [
+        "UNIQUE(project_id,experiment_id,name)",
+        "UNIQUE(project_id,id)",
+        "FOREIGN KEY(project_id,experiment_id) REFERENCES experiment(project_id,id)",
+        "FOREIGN KEY(project_id,train_version_id) REFERENCES dataset_version(project_id,id)",
+        "FOREIGN KEY(project_id,val_version_id) REFERENCES dataset_version(project_id,id)",
+        "FOREIGN KEY(project_id,test_version_id) REFERENCES dataset_version(project_id,id)",
+        "UNIQUE(project_id,experiment_id,id)"
+      ]
+    },
+    {
+      "name": "metric_result",
+      "cn": "指标结果",
+      "purpose": "指标名称、数值、单位、口径定义与证据产物。",
+      "group": "评价与治理",
+      "columns": [
+        {
+          "name": "id",
+          "type": "uuid",
+          "nullable": false,
+          "default": null,
+          "constraints": [
+            "PK",
+            "复合唯一"
+          ],
+          "meaning": "主键标识",
+          "example": "3f2b6c1e-8a4d-4c7e-9b21-5d6f7a8b9c01",
+          "is_pk": true,
+          "is_fk": false
+        },
+        {
+          "name": "project_id",
+          "type": "uuid",
+          "nullable": false,
+          "default": null,
+          "constraints": [
+            "NOT NULL",
+            "复合唯一",
+            "FK→experiment(project_id,id)",
+            "FK→experiment_arm(project_id,id)",
+            "FK→artifact(project_id,id)",
+            "FK→experiment_arm(project_id,experiment_id,id)"
+          ],
+          "meaning": "所属项目标识（项目隔离）",
+          "example": "7c9e1a52-3b84-4d0f-8e61-2a4b6c8d0e13",
+          "is_pk": false,
+          "is_fk": true
+        },
+        {
+          "name": "experiment_id",
+          "type": "uuid",
+          "nullable": false,
+          "default": null,
+          "constraints": [
+            "NOT NULL",
+            "FK→experiment(project_id,id)",
+            "FK→experiment_arm(project_id,experiment_id,id)"
+          ],
+          "meaning": "实验标识",
+          "example": "9a0b1c2d-3e4f-4a5b-8c6d-7e8f9a0b1c2d",
+          "is_pk": false,
+          "is_fk": true
+        },
+        {
+          "name": "arm_id",
+          "type": "uuid",
+          "nullable": true,
+          "default": null,
+          "constraints": [
+            "FK→experiment_arm(project_id,id)",
+            "FK→experiment_arm(project_id,experiment_id,id)"
+          ],
+          "meaning": "实验组标识",
+          "example": "0b1c2d3e-4f5a-4b6c-8d7e-8f9a0b1c2d3e",
+          "is_pk": false,
+          "is_fk": true
+        },
+        {
+          "name": "name",
+          "type": "text",
+          "nullable": false,
+          "default": null,
+          "constraints": [
+            "NOT NULL"
+          ],
+          "meaning": "名称",
+          "example": "室内木堆火焰 v1",
+          "is_pk": false,
+          "is_fk": false
+        },
+        {
+          "name": "value",
+          "type": "double precision",
+          "nullable": true,
+          "default": null,
+          "constraints": [],
+          "meaning": "指标数值",
+          "example": "0.183",
+          "is_pk": false,
+          "is_fk": false
+        },
+        {
+          "name": "unit",
+          "type": "text",
+          "nullable": false,
+          "default": null,
+          "constraints": [
+            "NOT NULL"
+          ],
+          "meaning": "指标单位，如 FID、AP50、℃",
+          "example": "FID",
+          "is_pk": false,
+          "is_fk": false
+        },
+        {
+          "name": "definition",
+          "type": "jsonb",
+          "nullable": false,
+          "default": null,
+          "constraints": [
+            "NOT NULL"
+          ],
+          "meaning": "指标口径定义（JSON）",
+          "example": "{\"metric\": \"fid\", \"dims\": 64, \"sample\": \"fixed\"}",
+          "is_pk": false,
+          "is_fk": false
+        },
+        {
+          "name": "evidence_artifact_id",
+          "type": "uuid",
+          "nullable": true,
+          "default": null,
+          "constraints": [
+            "FK→artifact(project_id,id)"
+          ],
+          "meaning": "证据产物标识",
+          "example": "6f7a8b9c-0d1e-4f2a-8b3c-4d5e6f7a8b9c",
+          "is_pk": false,
+          "is_fk": true
+        }
+      ],
+      "constraints": [
+        "UNIQUE(project_id,id)",
+        "FOREIGN KEY(project_id,experiment_id) REFERENCES experiment(project_id,id)",
+        "FOREIGN KEY(project_id,arm_id) REFERENCES experiment_arm(project_id,id)",
+        "FOREIGN KEY(project_id,evidence_artifact_id) REFERENCES artifact(project_id,id)",
+        "FOREIGN KEY(project_id,experiment_id,arm_id) REFERENCES experiment_arm(project_id,experiment_id,id)"
+      ]
+    },
+    {
+      "name": "budget_usage",
+      "cn": "成本记录",
+      "purpose": "任务资源计量与价格快照，金额以人民币计。",
+      "group": "评价与治理",
+      "columns": [
+        {
+          "name": "id",
+          "type": "uuid",
+          "nullable": false,
+          "default": null,
+          "constraints": [
+            "PK",
+            "复合唯一"
+          ],
+          "meaning": "主键标识",
+          "example": "3f2b6c1e-8a4d-4c7e-9b21-5d6f7a8b9c01",
+          "is_pk": true,
+          "is_fk": false
+        },
+        {
+          "name": "project_id",
+          "type": "uuid",
+          "nullable": false,
+          "default": null,
+          "constraints": [
+            "NOT NULL",
+            "复合唯一",
+            "FK→job(project_id,id)"
+          ],
+          "meaning": "所属项目标识（项目隔离）",
+          "example": "7c9e1a52-3b84-4d0f-8e61-2a4b6c8d0e13",
+          "is_pk": false,
+          "is_fk": true
+        },
+        {
+          "name": "job_id",
+          "type": "uuid",
+          "nullable": true,
+          "default": null,
+          "constraints": [
+            "FK→job(project_id,id)"
+          ],
+          "meaning": "所属任务标识",
+          "example": "3c4d5e6f-7a8b-4c9d-8e0f-1a2b3c4d5e6f",
+          "is_pk": false,
+          "is_fk": true
+        },
+        {
+          "name": "kind",
+          "type": "text",
+          "nullable": false,
+          "default": null,
+          "constraints": [
+            "NOT NULL"
+          ],
+          "meaning": "成本类型：gpu_minute/storage/request 等",
+          "example": "gpu_minute",
+          "is_pk": false,
+          "is_fk": false
+        },
+        {
+          "name": "quantity",
+          "type": "numeric",
+          "nullable": false,
+          "default": null,
+          "constraints": [
+            "NOT NULL"
+          ],
+          "meaning": "资源用量",
+          "example": "42.5",
+          "is_pk": false,
+          "is_fk": false
+        },
+        {
+          "name": "unit",
+          "type": "text",
+          "nullable": false,
+          "default": null,
+          "constraints": [
+            "NOT NULL"
+          ],
+          "meaning": "计量单位",
+          "example": "FID",
+          "is_pk": false,
+          "is_fk": false
+        },
+        {
+          "name": "price_snapshot",
+          "type": "jsonb",
+          "nullable": false,
+          "default": null,
+          "constraints": [
+            "NOT NULL"
+          ],
+          "meaning": "单价快照（JSON）",
+          "example": "{\"gpu_cny_per_min\": 0.12}",
+          "is_pk": false,
+          "is_fk": false
+        },
+        {
+          "name": "amount_cny",
+          "type": "numeric",
+          "nullable": false,
+          "default": null,
+          "constraints": [
+            "NOT NULL"
+          ],
+          "meaning": "金额（人民币元）",
+          "example": "5.10",
+          "is_pk": false,
+          "is_fk": false
+        },
+        {
+          "name": "created_at",
+          "type": "timestamptz",
+          "nullable": false,
+          "default": "now()",
+          "constraints": [
+            "NOT NULL",
+            "DEFAULT now()"
+          ],
+          "meaning": "创建时间",
+          "example": "2026-11-19 10:20:31+08",
+          "is_pk": false,
+          "is_fk": false
+        }
+      ],
+      "constraints": [
+        "UNIQUE(project_id,id)",
+        "FOREIGN KEY(project_id,job_id) REFERENCES job(project_id,id)"
+      ]
+    },
+    {
+      "name": "audit_event",
+      "cn": "审计事件",
+      "purpose": "追加式操作审计，记录操作者、动作、对象与结果。",
+      "group": "评价与治理",
+      "columns": [
+        {
+          "name": "id",
+          "type": "uuid",
+          "nullable": false,
+          "default": null,
+          "constraints": [
+            "PK",
+            "复合唯一"
+          ],
+          "meaning": "主键标识",
+          "example": "3f2b6c1e-8a4d-4c7e-9b21-5d6f7a8b9c01",
+          "is_pk": true,
+          "is_fk": false
+        },
+        {
+          "name": "project_id",
+          "type": "uuid",
+          "nullable": false,
+          "default": null,
+          "constraints": [
+            "NOT NULL",
+            "复合唯一"
+          ],
+          "meaning": "所属项目标识（项目隔离）",
+          "example": "7c9e1a52-3b84-4d0f-8e61-2a4b6c8d0e13",
+          "is_pk": false,
+          "is_fk": false
+        },
+        {
+          "name": "actor_id",
+          "type": "uuid",
+          "nullable": true,
+          "default": null,
+          "constraints": [],
+          "meaning": "操作者",
+          "example": "b1c2d3e4-f5a6-4b7c-8d9e-0f1a2b3c4d5e",
+          "is_pk": false,
+          "is_fk": false
+        },
+        {
+          "name": "action",
+          "type": "text",
+          "nullable": false,
+          "default": null,
+          "constraints": [
+            "NOT NULL"
+          ],
+          "meaning": "动作标识，如 review.approve、version.publish",
+          "example": "version.publish",
+          "is_pk": false,
+          "is_fk": false
+        },
+        {
+          "name": "object_type",
+          "type": "text",
+          "nullable": false,
+          "default": null,
+          "constraints": [
+            "NOT NULL"
+          ],
+          "meaning": "被操作对象类型",
+          "example": "dataset_version",
+          "is_pk": false,
+          "is_fk": false
+        },
+        {
+          "name": "object_id",
+          "type": "uuid",
+          "nullable": true,
+          "default": null,
+          "constraints": [],
+          "meaning": "对象标识",
+          "example": "4d5e6f7a-8b9c-4d0e-9f1a-2b3c4d5e6f7a",
+          "is_pk": false,
+          "is_fk": false
+        },
+        {
+          "name": "result",
+          "type": "jsonb",
+          "nullable": false,
+          "default": null,
+          "constraints": [
+            "NOT NULL"
+          ],
+          "meaning": "操作结果（JSON）",
+          "example": "{\"status\": \"ok\"}",
+          "is_pk": false,
+          "is_fk": false
+        },
+        {
+          "name": "created_at",
+          "type": "timestamptz",
+          "nullable": false,
+          "default": "now()",
+          "constraints": [
+            "NOT NULL",
+            "DEFAULT now()"
+          ],
+          "meaning": "创建时间",
+          "example": "2026-11-19 10:20:31+08",
+          "is_pk": false,
+          "is_fk": false
+        }
+      ],
+      "constraints": [
+        "UNIQUE(project_id,id)"
+      ]
+    },
+    {
+      "name": "delivery_evidence",
+      "cn": "交付证据",
+      "purpose": "需求条目与验收产物的对应关系及验证人、验证时间。",
+      "group": "评价与治理",
+      "columns": [
+        {
+          "name": "id",
+          "type": "uuid",
+          "nullable": false,
+          "default": null,
+          "constraints": [
+            "PK",
+            "复合唯一"
+          ],
+          "meaning": "主键标识",
+          "example": "3f2b6c1e-8a4d-4c7e-9b21-5d6f7a8b9c01",
+          "is_pk": true,
+          "is_fk": false
+        },
+        {
+          "name": "project_id",
+          "type": "uuid",
+          "nullable": false,
+          "default": null,
+          "constraints": [
+            "NOT NULL",
+            "复合唯一",
+            "FK→artifact(project_id,id)"
+          ],
+          "meaning": "所属项目标识（项目隔离）",
+          "example": "7c9e1a52-3b84-4d0f-8e61-2a4b6c8d0e13",
+          "is_pk": false,
+          "is_fk": true
+        },
+        {
+          "name": "artifact_id",
+          "type": "uuid",
+          "nullable": false,
+          "default": null,
+          "constraints": [
+            "NOT NULL",
+            "FK→artifact(project_id,id)"
+          ],
+          "meaning": "产物标识",
+          "example": "6f7a8b9c-0d1e-4f2a-8b3c-4d5e6f7a8b9c",
+          "is_pk": false,
+          "is_fk": true
+        },
+        {
+          "name": "requirement_id",
+          "type": "text",
+          "nullable": false,
+          "default": null,
+          "constraints": [
+            "NOT NULL"
+          ],
+          "meaning": "需求编号",
+          "example": "FR-05",
+          "is_pk": false,
+          "is_fk": false
+        },
+        {
+          "name": "status",
+          "type": "text",
+          "nullable": false,
+          "default": null,
+          "constraints": [
+            "NOT NULL"
+          ],
+          "meaning": "证据状态：pending/passed/failed",
+          "example": "passed",
+          "is_pk": false,
+          "is_fk": false
+        },
+        {
+          "name": "verified_by",
+          "type": "uuid",
+          "nullable": true,
+          "default": null,
+          "constraints": [],
+          "meaning": "验证人",
+          "example": "b1c2d3e4-f5a6-4b7c-8d9e-0f1a2b3c4d5e",
+          "is_pk": false,
+          "is_fk": false
+        },
+        {
+          "name": "verified_at",
+          "type": "timestamptz",
+          "nullable": true,
+          "default": null,
+          "constraints": [],
+          "meaning": "验证时间",
+          "example": "2026-11-19 15:00:00+08",
+          "is_pk": false,
+          "is_fk": false
+        }
+      ],
+      "constraints": [
+        "UNIQUE(project_id,id)",
+        "FOREIGN KEY(project_id,artifact_id) REFERENCES artifact(project_id,id)"
+      ]
+    }
+  ]
+}

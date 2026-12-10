@@ -1,0 +1,575 @@
+{
+  "schema_version": "ai07.runtime-er.v1",
+  "source": "platform_api/db.py",
+  "entities": [
+    {
+      "table": "web_event",
+      "columns": [
+        {
+          "name": "id",
+          "type": "VARCHAR",
+          "nullable": false,
+          "primary_key": true
+        },
+        {
+          "name": "project_id",
+          "type": "VARCHAR",
+          "nullable": false,
+          "primary_key": false
+        },
+        {
+          "name": "actor",
+          "type": "VARCHAR",
+          "nullable": false,
+          "primary_key": false
+        },
+        {
+          "name": "action",
+          "type": "VARCHAR",
+          "nullable": false,
+          "primary_key": false
+        },
+        {
+          "name": "detail",
+          "type": "JSON",
+          "nullable": false,
+          "primary_key": false
+        },
+        {
+          "name": "created",
+          "type": "FLOAT",
+          "nullable": false,
+          "primary_key": false
+        }
+      ]
+    },
+    {
+      "table": "web_experiment",
+      "columns": [
+        {
+          "name": "id",
+          "type": "VARCHAR",
+          "nullable": false,
+          "primary_key": true
+        },
+        {
+          "name": "project_id",
+          "type": "VARCHAR",
+          "nullable": false,
+          "primary_key": false
+        },
+        {
+          "name": "kind",
+          "type": "VARCHAR",
+          "nullable": false,
+          "primary_key": false
+        },
+        {
+          "name": "result",
+          "type": "JSON",
+          "nullable": false,
+          "primary_key": false
+        },
+        {
+          "name": "created",
+          "type": "FLOAT",
+          "nullable": false,
+          "primary_key": false
+        }
+      ]
+    },
+    {
+      "table": "web_job",
+      "columns": [
+        {
+          "name": "id",
+          "type": "VARCHAR",
+          "nullable": false,
+          "primary_key": true
+        },
+        {
+          "name": "project_id",
+          "type": "VARCHAR",
+          "nullable": false,
+          "primary_key": false
+        },
+        {
+          "name": "idempotency_key",
+          "type": "VARCHAR",
+          "nullable": false,
+          "primary_key": false
+        },
+        {
+          "name": "kind",
+          "type": "VARCHAR",
+          "nullable": false,
+          "primary_key": false
+        },
+        {
+          "name": "status",
+          "type": "VARCHAR",
+          "nullable": false,
+          "primary_key": false
+        },
+        {
+          "name": "stage",
+          "type": "VARCHAR",
+          "nullable": false,
+          "primary_key": false
+        },
+        {
+          "name": "payload",
+          "type": "JSON",
+          "nullable": false,
+          "primary_key": false
+        },
+        {
+          "name": "result",
+          "type": "JSON",
+          "nullable": false,
+          "primary_key": false
+        },
+        {
+          "name": "log",
+          "type": "TEXT",
+          "nullable": false,
+          "primary_key": false
+        },
+        {
+          "name": "cancel_requested",
+          "type": "BOOLEAN",
+          "nullable": false,
+          "primary_key": false
+        },
+        {
+          "name": "lease",
+          "type": "VARCHAR",
+          "nullable": false,
+          "primary_key": false
+        },
+        {
+          "name": "updated",
+          "type": "FLOAT",
+          "nullable": false,
+          "primary_key": false
+        },
+        {
+          "name": "created",
+          "type": "FLOAT",
+          "nullable": false,
+          "primary_key": false
+        }
+      ]
+    },
+    {
+      "table": "web_label_link",
+      "columns": [
+        {
+          "name": "run_id",
+          "type": "VARCHAR",
+          "nullable": false,
+          "primary_key": true
+        },
+        {
+          "name": "value",
+          "type": "JSON",
+          "nullable": false,
+          "primary_key": false
+        }
+      ]
+    },
+    {
+      "table": "web_member",
+      "columns": [
+        {
+          "name": "project_id",
+          "type": "VARCHAR",
+          "nullable": false,
+          "primary_key": true
+        },
+        {
+          "name": "user_id",
+          "type": "VARCHAR",
+          "nullable": false,
+          "primary_key": true
+        }
+      ]
+    },
+    {
+      "table": "web_project",
+      "columns": [
+        {
+          "name": "id",
+          "type": "VARCHAR",
+          "nullable": false,
+          "primary_key": true
+        },
+        {
+          "name": "name",
+          "type": "VARCHAR",
+          "nullable": false,
+          "primary_key": false
+        },
+        {
+          "name": "owner_id",
+          "type": "VARCHAR",
+          "nullable": false,
+          "primary_key": false
+        }
+      ]
+    },
+    {
+      "table": "web_real_reference",
+      "columns": [
+        {
+          "name": "id",
+          "type": "VARCHAR",
+          "nullable": false,
+          "primary_key": true
+        },
+        {
+          "name": "project_id",
+          "type": "VARCHAR",
+          "nullable": false,
+          "primary_key": false
+        },
+        {
+          "name": "run_id",
+          "type": "VARCHAR",
+          "nullable": false,
+          "primary_key": false
+        },
+        {
+          "name": "name",
+          "type": "VARCHAR",
+          "nullable": false,
+          "primary_key": false
+        },
+        {
+          "name": "purpose",
+          "type": "VARCHAR",
+          "nullable": false,
+          "primary_key": false
+        },
+        {
+          "name": "snapshot",
+          "type": "JSON",
+          "nullable": false,
+          "primary_key": false
+        },
+        {
+          "name": "created",
+          "type": "FLOAT",
+          "nullable": false,
+          "primary_key": false
+        }
+      ]
+    },
+    {
+      "table": "web_reference_binding",
+      "columns": [
+        {
+          "name": "scene_id",
+          "type": "VARCHAR",
+          "nullable": false,
+          "primary_key": true
+        },
+        {
+          "name": "project_id",
+          "type": "VARCHAR",
+          "nullable": false,
+          "primary_key": false
+        },
+        {
+          "name": "reference_id",
+          "type": "VARCHAR",
+          "nullable": false,
+          "primary_key": false
+        },
+        {
+          "name": "snapshot",
+          "type": "JSON",
+          "nullable": false,
+          "primary_key": false
+        }
+      ]
+    },
+    {
+      "table": "web_run",
+      "columns": [
+        {
+          "name": "id",
+          "type": "VARCHAR",
+          "nullable": false,
+          "primary_key": true
+        },
+        {
+          "name": "project_id",
+          "type": "VARCHAR",
+          "nullable": false,
+          "primary_key": false
+        },
+        {
+          "name": "name",
+          "type": "VARCHAR",
+          "nullable": false,
+          "primary_key": false
+        },
+        {
+          "name": "relative_path",
+          "type": "VARCHAR",
+          "nullable": false,
+          "primary_key": false
+        },
+        {
+          "name": "route",
+          "type": "VARCHAR",
+          "nullable": false,
+          "primary_key": false
+        },
+        {
+          "name": "created",
+          "type": "FLOAT",
+          "nullable": false,
+          "primary_key": false
+        }
+      ]
+    },
+    {
+      "table": "web_scene",
+      "columns": [
+        {
+          "name": "id",
+          "type": "VARCHAR",
+          "nullable": false,
+          "primary_key": true
+        },
+        {
+          "name": "project_id",
+          "type": "VARCHAR",
+          "nullable": false,
+          "primary_key": false
+        },
+        {
+          "name": "name",
+          "type": "VARCHAR",
+          "nullable": false,
+          "primary_key": false
+        },
+        {
+          "name": "config",
+          "type": "JSON",
+          "nullable": false,
+          "primary_key": false
+        }
+      ]
+    },
+    {
+      "table": "web_session",
+      "columns": [
+        {
+          "name": "token_hash",
+          "type": "VARCHAR",
+          "nullable": false,
+          "primary_key": true
+        },
+        {
+          "name": "user_id",
+          "type": "VARCHAR",
+          "nullable": false,
+          "primary_key": false
+        },
+        {
+          "name": "expires",
+          "type": "FLOAT",
+          "nullable": false,
+          "primary_key": false
+        }
+      ]
+    },
+    {
+      "table": "web_setting",
+      "columns": [
+        {
+          "name": "key",
+          "type": "VARCHAR",
+          "nullable": false,
+          "primary_key": true
+        },
+        {
+          "name": "value",
+          "type": "JSON",
+          "nullable": false,
+          "primary_key": false
+        }
+      ]
+    },
+    {
+      "table": "web_user",
+      "columns": [
+        {
+          "name": "id",
+          "type": "VARCHAR",
+          "nullable": false,
+          "primary_key": true
+        },
+        {
+          "name": "username",
+          "type": "VARCHAR",
+          "nullable": false,
+          "primary_key": false
+        },
+        {
+          "name": "password_hash",
+          "type": "VARCHAR",
+          "nullable": false,
+          "primary_key": false
+        },
+        {
+          "name": "role",
+          "type": "VARCHAR",
+          "nullable": false,
+          "primary_key": false
+        }
+      ]
+    },
+    {
+      "table": "web_version",
+      "columns": [
+        {
+          "name": "id",
+          "type": "VARCHAR",
+          "nullable": false,
+          "primary_key": true
+        },
+        {
+          "name": "project_id",
+          "type": "VARCHAR",
+          "nullable": false,
+          "primary_key": false
+        },
+        {
+          "name": "name",
+          "type": "VARCHAR",
+          "nullable": false,
+          "primary_key": false
+        },
+        {
+          "name": "run_id",
+          "type": "VARCHAR",
+          "nullable": false,
+          "primary_key": false
+        },
+        {
+          "name": "status",
+          "type": "VARCHAR",
+          "nullable": false,
+          "primary_key": false
+        },
+        {
+          "name": "result",
+          "type": "JSON",
+          "nullable": false,
+          "primary_key": false
+        },
+        {
+          "name": "created",
+          "type": "FLOAT",
+          "nullable": false,
+          "primary_key": false
+        }
+      ]
+    }
+  ],
+  "relations": [
+    {
+      "from": "web_user",
+      "to": "web_session",
+      "cardinality": "1:N",
+      "logical_key": "user_id"
+    },
+    {
+      "from": "web_project",
+      "to": "web_member",
+      "cardinality": "1:N",
+      "logical_key": "project_id"
+    },
+    {
+      "from": "web_user",
+      "to": "web_member",
+      "cardinality": "1:N",
+      "logical_key": "user_id"
+    },
+    {
+      "from": "web_project",
+      "to": "web_scene",
+      "cardinality": "1:N",
+      "logical_key": "project_id"
+    },
+    {
+      "from": "web_project",
+      "to": "web_job",
+      "cardinality": "1:N",
+      "logical_key": "project_id"
+    },
+    {
+      "from": "web_project",
+      "to": "web_run",
+      "cardinality": "1:N",
+      "logical_key": "project_id"
+    },
+    {
+      "from": "web_project",
+      "to": "web_version",
+      "cardinality": "1:N",
+      "logical_key": "project_id"
+    },
+    {
+      "from": "web_project",
+      "to": "web_experiment",
+      "cardinality": "1:N",
+      "logical_key": "project_id"
+    },
+    {
+      "from": "web_project",
+      "to": "web_event",
+      "cardinality": "1:N",
+      "logical_key": "project_id"
+    },
+    {
+      "from": "web_run",
+      "to": "web_label_link",
+      "cardinality": "1:0..1",
+      "logical_key": "run_id"
+    },
+    {
+      "from": "web_project",
+      "to": "web_real_reference",
+      "cardinality": "1:N",
+      "logical_key": "project_id"
+    },
+    {
+      "from": "web_run",
+      "to": "web_real_reference",
+      "cardinality": "1:N",
+      "logical_key": "run_id"
+    },
+    {
+      "from": "web_scene",
+      "to": "web_reference_binding",
+      "cardinality": "1:0..1",
+      "logical_key": "scene_id"
+    },
+    {
+      "from": "web_real_reference",
+      "to": "web_reference_binding",
+      "cardinality": "1:N",
+      "logical_key": "reference_id"
+    }
+  ],
+  "notes": [
+    "The runtime database stores JSON snapshots for samples, reviews, quality and versions.",
+    "Foreign keys are logical: application code enforces project scope and reference integrity.",
+    "The target 24-table ER design remains in er-global-relations.json and schema.design.sql."
+  ]
+}

@@ -1,0 +1,66 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="720" viewBox="0 0 1280 720">
+<title>Crow's Foot 记号法 ER 示例</title>
+<rect width="100%" height="100%" fill="#ffffff"/>
+<g font-family="Microsoft YaHei, Segoe UI, sans-serif" fill="#1f2937" stroke-linejoin="round">
+<text x="640.0" y="44" font-size="23" font-weight="bold" text-anchor="middle" fill="#1d4ed8">② Crow's Foot（IE 记号法，表结构式）</text>
+<text x="640.0" y="74" font-size="15" font-weight="normal" text-anchor="middle" fill="#6b7280">示例模型：项目—样本—标注修订</text>
+<rect x="70" y="150" width="290" height="162" rx="4" fill="#ffffff" stroke="#374151" stroke-width="1.8"/>
+<rect x="70" y="150" width="290" height="42" rx="4" fill="#dbeafe" stroke="#374151" stroke-width="1.8"/>
+<rect x="70" y="172" width="290" height="20" rx="0" fill="#dbeafe" stroke="none" stroke-width="0"/>
+<text x="215.0" y="177" font-size="16" font-weight="bold" text-anchor="middle" fill="#1f2937">project 项目</text>
+<text x="84" y="213" font-size="14" font-weight="normal" text-anchor="start" fill="#1f2937">id  UUID</text>
+<text x="346" y="213" font-size="13" font-weight="bold" text-anchor="end" fill="#1d4ed8">PK</text>
+<line x1="70" y1="222" x2="360" y2="222" stroke="#374151" stroke-width="0.9"/>
+<text x="84" y="243" font-size="14" font-weight="normal" text-anchor="start" fill="#1f2937">name  text</text>
+<line x1="70" y1="252" x2="360" y2="252" stroke="#374151" stroke-width="0.9"/>
+<text x="84" y="273" font-size="14" font-weight="normal" text-anchor="start" fill="#1f2937">owner_id  UUID</text>
+<text x="346" y="273" font-size="13" font-weight="bold" text-anchor="end" fill="#1d4ed8">FK</text>
+<line x1="70" y1="282" x2="360" y2="282" stroke="#374151" stroke-width="0.9"/>
+<text x="84" y="303" font-size="14" font-weight="normal" text-anchor="start" fill="#1f2937">created_at  timestamptz</text>
+<rect x="500" y="150" width="290" height="192" rx="4" fill="#ffffff" stroke="#374151" stroke-width="1.8"/>
+<rect x="500" y="150" width="290" height="42" rx="4" fill="#dbeafe" stroke="#374151" stroke-width="1.8"/>
+<rect x="500" y="172" width="290" height="20" rx="0" fill="#dbeafe" stroke="none" stroke-width="0"/>
+<text x="645.0" y="177" font-size="16" font-weight="bold" text-anchor="middle" fill="#1f2937">sample 样本</text>
+<text x="514" y="213" font-size="14" font-weight="normal" text-anchor="start" fill="#1f2937">id  UUID</text>
+<text x="776" y="213" font-size="13" font-weight="bold" text-anchor="end" fill="#1d4ed8">PK</text>
+<line x1="500" y1="222" x2="790" y2="222" stroke="#374151" stroke-width="0.9"/>
+<text x="514" y="243" font-size="14" font-weight="normal" text-anchor="start" fill="#1f2937">project_id  UUID</text>
+<text x="776" y="243" font-size="13" font-weight="bold" text-anchor="end" fill="#1d4ed8">FK</text>
+<line x1="500" y1="252" x2="790" y2="252" stroke="#374151" stroke-width="0.9"/>
+<text x="514" y="273" font-size="14" font-weight="normal" text-anchor="start" fill="#1f2937">source_kind  text</text>
+<line x1="500" y1="282" x2="790" y2="282" stroke="#374151" stroke-width="0.9"/>
+<text x="514" y="303" font-size="14" font-weight="normal" text-anchor="start" fill="#1f2937">width  integer</text>
+<line x1="500" y1="312" x2="790" y2="312" stroke="#374151" stroke-width="0.9"/>
+<text x="514" y="333" font-size="14" font-weight="normal" text-anchor="start" fill="#1f2937">height  integer</text>
+<rect x="930" y="150" width="290" height="192" rx="4" fill="#ffffff" stroke="#374151" stroke-width="1.8"/>
+<rect x="930" y="150" width="290" height="42" rx="4" fill="#dbeafe" stroke="#374151" stroke-width="1.8"/>
+<rect x="930" y="172" width="290" height="20" rx="0" fill="#dbeafe" stroke="none" stroke-width="0"/>
+<text x="1075.0" y="177" font-size="16" font-weight="bold" text-anchor="middle" fill="#1f2937">annotation_revision 标注修订</text>
+<text x="944" y="213" font-size="14" font-weight="normal" text-anchor="start" fill="#1f2937">id  UUID</text>
+<text x="1206" y="213" font-size="13" font-weight="bold" text-anchor="end" fill="#1d4ed8">PK</text>
+<line x1="930" y1="222" x2="1220" y2="222" stroke="#374151" stroke-width="0.9"/>
+<text x="944" y="243" font-size="14" font-weight="normal" text-anchor="start" fill="#1f2937">sample_id  UUID</text>
+<text x="1206" y="243" font-size="13" font-weight="bold" text-anchor="end" fill="#1d4ed8">FK</text>
+<line x1="930" y1="252" x2="1220" y2="252" stroke="#374151" stroke-width="0.9"/>
+<text x="944" y="273" font-size="14" font-weight="normal" text-anchor="start" fill="#1f2937">revision  integer</text>
+<line x1="930" y1="282" x2="1220" y2="282" stroke="#374151" stroke-width="0.9"/>
+<text x="944" y="303" font-size="14" font-weight="normal" text-anchor="start" fill="#1f2937">origin  text</text>
+<line x1="930" y1="312" x2="1220" y2="312" stroke="#374151" stroke-width="0.9"/>
+<text x="944" y="333" font-size="14" font-weight="normal" text-anchor="start" fill="#1f2937">created_at  timestamptz</text>
+<line x1="360" y1="207" x2="500" y2="237" stroke="#374151" stroke-width="1.6"/>
+<line x1="362" y1="203" x2="362" y2="219" stroke="#374151" stroke-width="1.6"/>
+<text x="362" y="196" font-size="15" font-weight="bold" text-anchor="middle" fill="#1f2937">1</text>
+<line x1="498" y1="219" x2="484" y2="209" stroke="#374151" stroke-width="1.6"/>
+<line x1="498" y1="219" x2="484" y2="229" stroke="#374151" stroke-width="1.6"/>
+<line x1="498" y1="219" x2="498" y2="219" stroke="#374151" stroke-width="1.6"/>
+<line x1="482" y1="213" x2="482" y2="225" stroke="#374151" stroke-width="1.6"/>
+<text x="518" y="196" font-size="15" font-weight="bold" text-anchor="start" fill="#1f2937">N</text>
+<line x1="790" y1="207" x2="930" y2="237" stroke="#374151" stroke-width="1.6"/>
+<line x1="792" y1="203" x2="792" y2="219" stroke="#374151" stroke-width="1.6"/>
+<text x="792" y="196" font-size="15" font-weight="bold" text-anchor="middle" fill="#1f2937">1</text>
+<line x1="928" y1="237" x2="914" y2="227" stroke="#374151" stroke-width="1.6"/>
+<line x1="928" y1="237" x2="914" y2="247" stroke="#374151" stroke-width="1.6"/>
+<line x1="912" y1="231" x2="912" y2="243" stroke="#374151" stroke-width="1.6"/>
+<text x="948" y="200" font-size="15" font-weight="bold" text-anchor="start" fill="#1f2937">N</text>
+<text x="80" y="660" font-size="14" font-weight="normal" text-anchor="start" fill="#6b7280">PK=主键，FK=外键；连线靠近子表端为鸦爪（多端），父表端加竖线（一端）。</text>
+</g></svg>

@@ -44,9 +44,9 @@ class Figure:
         self.ax.text(x, y, value, fontproperties=self.font, fontsize=size, color=color,
                      ha=align, va="center", linespacing=1.25, zorder=zorder)
 
-    def box(self, x, y, w, h, title, detail="", *, fill=LIGHT, border=STROKE):
+    def box(self, x, y, w, h, title, detail="", *, fill=LIGHT, border=STROKE, size=13):
         self.frame(x, y, w, h, fill, border, 3)
-        self.text(x, y + (.14 if detail else 0), title, size=13)
+        self.text(x, y + (.14 if detail else 0), title, size=size)
         if detail:
             self.text(x, y - .17, detail, size=10.7, color=SLATE)
 
@@ -142,25 +142,50 @@ def deployment(font):
 
 
 def entities(font):
-    f = Figure(11, 4.30, font)
-    f.box(2.0, 3.62, 2.75, .72, "web_user", "账号与角色")
-    f.box(5.5, 3.62, 2.75, .72, "web_member", "项目成员")
-    f.box(9.0, 3.62, 2.75, .72, "web_project", "项目作用域", fill=MINT, border=TEAL)
-    f.line((3.39, 3.62), (4.10, 3.62), label="1:N")
-    f.line((7.61, 3.62), (6.90, 3.62), label="1:N")
-    f.box(2.0, 2.34, 2.75, .72, "web_session", "会话摘要与有效期")
-    f.line((2.0, 3.25), (2.0, 2.71), label="1:N", label_at=(2.27, 2.98))
-    f.frame(7.23, 2.34, 6.30, .85, LIGHT, STROKE)
-    f.text(7.23, 2.52, "web_scene  ·  web_job  ·  web_experiment", size=12.7)
-    f.text(7.23, 2.19, "web_event  ·  web_run  ·  web_version", size=12.7)
-    f.line((9.0, 3.25), (9.0, 2.78), label="分别为 1:N", label_at=(8.34, 3.03))
-    f.box(2.0, .84, 2.75, .76, "web_setting", "运行设置及 Worker 心跳")
-    f.box(4.49, .84, 1.86, .76, "web_run", "候选批次", fill=MINT, border=TEAL)
-    f.box(7.08, .84, 2.08, .76, "web_version", "发布版本")
-    f.box(9.69, .84, 2.25, .76, "web_label_link", "外部标注映射")
-    f.line((5.43, .84), (6.03, .84), label="1:N")
-    f.line((4.49, .45), (4.49, .18), (9.69, .18), (9.69, .45),
-           label="1 : 0..1", label_at=(7.08, .30))
+    f = Figure(11, 4.95, font)
+    # Identity and project membership.
+    f.box(1.55, 4.35, 2.35, .64, "web_user", "账号与角色", size=12)
+    f.box(4.15, 4.35, 2.35, .64, "web_session", "会话摘要与有效期", size=12)
+    f.box(6.85, 4.35, 2.35, .64, "web_member", "项目成员复合主键", size=12)
+    f.box(9.70, 4.35, 2.15, .64, "web_project", "项目作用域", fill=MINT, border=TEAL, size=12)
+    f.line((2.73, 4.35), (2.97, 4.35), label="1:N", label_at=(2.85, 4.48))
+    f.line((1.55, 4.67), (1.55, 4.82), (6.85, 4.82), (6.85, 4.67),
+           label="1:N", label_at=(4.20, 4.90))
+    f.line((9.70, 4.35), (8.03, 4.35), label="1:N", label_at=(8.86, 4.48))
+
+    # Project-scoped runtime tables. Foreign keys are logical and enforced by the API.
+    f.frame(5.50, 2.73, 7.55, 1.62, LIGHT, STROKE)
+    f.text(1.85, 3.76, "项目作用域（project_id 逻辑外键）", size=10.8, align="left")
+    f.line((9.70, 4.03), (9.20, 3.56), label="1:N", label_at=(9.62, 3.77))
+    row_a = [
+        (2.55, "web_scene", "场景与修订"),
+        (4.47, "web_job", "任务与租约"),
+        (6.39, "web_run", "候选批次", MINT, TEAL),
+        (8.31, "web_version", "发布版本"),
+    ]
+    for x, title, detail, *style in row_a:
+        fill, border = style if style else (LIGHT, STROKE)
+        f.box(x, 3.13, 1.72, .58, title, detail, fill=fill, border=border, size=11.2)
+    row_b = [
+        (2.55, "web_experiment", "实验与结果"),
+        (4.47, "web_event", "审计事件"),
+        (6.39, "web_real_reference", "真实参照快照", MINT, TEAL),
+    ]
+    for x, title, detail, *style in row_b:
+        fill, border = style if style else (LIGHT, STROKE)
+        f.box(x, 2.36, 2.05, .58, title, detail, fill=fill, border=border, size=10.6)
+
+    # Global setting and relations outside the project scope frame.
+    f.box(1.65, .82, 2.45, .70, "web_setting", "运行设置与心跳", size=11.5)
+    f.box(6.39, .82, 2.70, .70, "web_reference_binding", "场景至调参参照", size=10.6)
+    f.box(9.35, .82, 2.55, .70, "web_label_link", "批次至外部标注映射", size=11.2)
+    f.line((6.39, 2.07), (6.39, 1.17), label="1:N", label_at=(6.92, 1.55))
+    f.line((2.55, 2.84), (2.55, 1.55), (5.60, 1.55), (5.60, 1.17),
+           label="1 : 0..1", label_at=(3.95, 1.68))
+    f.line((6.39, 2.84), (6.39, 2.72), (9.92, 2.72), (9.92, 1.52), (9.35, 1.52), (9.35, 1.17),
+           label="1 : 0..1", label_at=(8.55, 1.65))
+    f.text(5.50, .30, "共 14 张运行表；样本、审核、质检和版本明细由文件清单承载。",
+           size=10.5, color=SLATE)
     return f
 
 

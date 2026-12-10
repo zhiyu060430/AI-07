@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>AI-07 数据库设计 · ER 图模板三选一</title>
+<style>
+  body{margin:0;padding:28px;background:#f3f4f6;font-family:"Microsoft YaHei","Segoe UI",sans-serif;color:#111827}
+  h1{font-size:24px;margin:0 0 6px}
+  p.lead{margin:0 0 22px;color:#4b5563;font-size:14px}
+  figure{margin:0 0 28px;background:#fff;border:1px solid #d1d5db;border-radius:10px;padding:14px;box-shadow:0 1px 3px rgba(0,0,0,.08)}
+  figcaption{font-size:15px;font-weight:600;color:#1d4ed8;margin:0 0 10px}
+  img{width:100%;height:auto;display:block;border-radius:6px}
+  figcaption span{font-weight:400;color:#6b7280;margin-left:8px}
+</style>
+</head>
+<body>
+  <h1>ER 图模板三选一</h1>
+  <p class="lead">三张示例画的是同一个 mini 模型（项目 — 样本 — 标注修订），只比较记号法。请告知选用方案一 / 二 / 三；也可组合（如正文用方案一、附录用方案二）。类图已按 UML 2.x 标准执行。</p>
+  <figure>
+    <figcaption>方案一：Chen 记号法 <span>实体矩形 + 属性椭圆 + 联系菱形 + 1:N 基数，适合课程与概念设计</span></figcaption>
+    <img src="01_chen.png" alt="Chen 记号法示例">
+  </figure>
+  <figure>
+    <figcaption>方案二：Crow's Foot / IE 记号法 <span>表结构式，PK/FK 与鸦爪基数，贴近工程实现</span></figcaption>
+    <img src="02_crowfoot.png" alt="Crow's Foot 示例">
+  </figure>
+  <figure>
+    <figcaption>方案三：UML 类图式 ER <span>实体装入三层类框，含 «entity» 构造型与 1:* 多重性</span></figcaption>
+    <img src="03_uml_er.png" alt="UML 类图式 ER 示例">
+  </figure>
+</body>
+</html>
