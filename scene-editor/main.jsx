@@ -4,7 +4,7 @@ import {useOriginalPanels} from './OriginalPanels.jsx'
 import {Save,ArrowLeft,Play,Images} from 'lucide-react'
 import {ReferencePanel} from './ReferencePanel.jsx'
 import {captureAndSaveSceneThumbnail,hasSceneThumbnail} from './sceneThumbnails.js'
-import {SceneWorkstation,assetRecord,defaultPlacements,liveLayout,placeAsset,placeAssetAt} from '../integrations/firephantom/web/src/scene-editor.jsx'
+import {SceneWorkstation,assetRecord,defaultPlacements,liveLayout,placeAsset,placeAssetAt,placementsWithSize} from '../integrations/firephantom/web/src/scene-editor.jsx'
 import '../integrations/firephantom/web/src/app.css'
 import './style.css'
 
@@ -108,10 +108,10 @@ function Editor(){
   return <div className="editor-loading"><h1>3D 场景编辑器</h1><p>{error||'正在载入场景与 3D 资产…'}</p>{error&&<button className="be-btn" onClick={()=>location.reload()}>重试</button>}</div>
  }
 
- const shell=catalog.shells[draft.scenario],items=draft.placements||[],assets=[...(catalog.assets||[]),...(catalog.uploads||[])]
+ const shell=catalog.shells[draft.scenario],assets=[...(catalog.assets||[]),...(catalog.uploads||[])],items=placementsWithSize(draft.placements||[],assets)
  const live=liveLayout(shell,{structures:draft.structures,domain:draft.domain,origin:draft.origin})
- function add(asset,point){const value=point?placeAssetAt(live,items,asset,catalog.max_placements,point.x,point.y):placeAsset(live,items,asset,catalog.max_placements);if(value.error)return value.error;edit({placements:[...items,value.item]});setSelected({kind:'piece',index:items.length});return ''}
- function duplicate(index){const row=items[index];return add({...assetRecord(assets,row),fuel_type:row.fuel_type,size:row.size})}
+ function add(asset,point){const value=point?placeAssetAt(live,items,asset,catalog.max_placements,point.x,point.y):placeAsset(live,items,asset,catalog.max_placements);if(value.error){setError(value.error);return value.error}setError('');edit({placements:[...items,value.item]});setSelected({kind:'piece',index:items.length});return ''}
+ function duplicate(index){const row=items[index];if(!row)return '';return add({...assetRecord(assets,row),fuel_type:row.fuel_type,size:row.size})}
  async function upload(file){const body=new FormData();body.append('file',file);const asset=await api(prefix+'/scene-assets','POST',body);setCatalog(c=>({...c,uploads:[asset,...(c.uploads||[]).filter(a=>a.asset_id!==asset.asset_id)]}));return asset}
  async function createTemplate(templateId){if(!templateId)return;try{if(dirty&&!await save())return;const row=await api(prefix+'/scene-editor/templates/'+encodeURIComponent(templateId),'POST');setScenes(rows=>[...rows,row]);loaded.current='';setId(row.id);setMessage('已从模板新建场景')}catch(e){setError(e.message)}}
 

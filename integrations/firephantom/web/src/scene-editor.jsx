@@ -250,6 +250,12 @@ export function defaultPlacements(catalog, scenario) {
 }
 
 export function yawedBox(item) {
+  if (!Array.isArray(item?.size) || item.size.length !== 3) {
+    const x = Number(item?.x) || 0;
+    const y = Number(item?.y) || 0;
+    const z = Number(item?.z) || 0;
+    return [x, x, y, y, z, z];
+  }
   const hx = item.size[0] / 2;
   const hy = item.size[1] / 2;
   const hz = item.size[2] / 2;
@@ -502,6 +508,32 @@ function findSpot(shell, items, size) {
       const x = ox + dx * scale;
       const y = oy + dy * scale;
       if (!spotError(shell, items, size, x, y)) return { x, y, z: size[2] / 2 };
+    }
+  }
+  if (!shell?.domain || !Array.isArray(size) || size.length !== 3) return null;
+  const [length, width] = shell.domain;
+  const minX = 0.05 + size[0] / 2;
+  const maxX = length - 0.05 - size[0] / 2;
+  const minY = 0.05 + size[1] / 2;
+  const maxY = width - 0.05 - size[1] / 2;
+  if (minX > maxX || minY > maxY) return null;
+  const step = 0.4;
+  const xs = [];
+  for (let x = minX; x <= maxX + 1e-6; x += step) xs.push(Math.min(maxX, x));
+  if (xs[xs.length - 1] < maxX - 0.05) xs.push(maxX);
+  const ys = [];
+  for (let y = minY; y <= maxY + 1e-6; y += step) ys.push(Math.min(maxY, y));
+  if (ys[ys.length - 1] < maxY - 0.05) ys.push(maxY);
+  const candidates = [];
+  for (const x of xs) {
+    for (const y of ys) {
+      candidates.push({ x: Math.round(x * 100) / 100, y: Math.round(y * 100) / 100, dist: (x - ox) ** 2 + (y - oy) ** 2 });
+    }
+  }
+  candidates.sort((a, b) => a.dist - b.dist);
+  for (const candidate of candidates) {
+    if (!spotError(shell, items, size, candidate.x, candidate.y)) {
+      return { x: candidate.x, y: candidate.y, z: size[2] / 2 };
     }
   }
   return null;
@@ -3250,8 +3282,8 @@ export function SceneWorkstation({
                   <button
                     key={asset.asset_id}
                     type="button"
-                    className="be-asset"
-                    disabled={full}
+                    className={full ? "be-asset is-full" : "be-asset"}
+                    aria-disabled={full}
                     draggable={!full}
                     title={`${asset.label} · ${asset.fuel_type} · ${formatMeter(asset.size?.[0])}×${formatMeter(asset.size?.[1])}×${formatMeter(asset.size?.[2])} m${asset.url ? "" : " · 盒子"}`}
                     onDragStart={(event) => {

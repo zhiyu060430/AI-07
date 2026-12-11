@@ -16,6 +16,7 @@ from firephantom.physics.blender_scene import (
 from firephantom.physics.engine import ENGINE_CACHE_VERSION
 from firephantom.physics.fields import fuel_properties
 from firephantom.physics.placements import (
+    MAX_PACKAGES,
     automatic_lights,
     collapse_lights,
     default_placements,
@@ -107,7 +108,7 @@ def test_too_many_packages_shaft_and_subcell_are_rejected(tmp_path, monkeypatch)
     spec = get_scenario("房间火灾")
     crowd = [
         {"asset_id": "potted_plant_04", "x": 4.2, "y": 3.0, "z": 0.25, "yaw": 0.0, "fuel_type": "植被"}
-        for _ in range(9)
+        for _ in range(MAX_PACKAGES + 1)
     ]
     with pytest.raises(ValueError, match="最多摆"):
         normalize_placements(spec, crowd, "木材")

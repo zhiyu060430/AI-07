@@ -1,0 +1,10 @@
+apiVersion: 1
+providers:
+  - name: AI-07
+    orgId: 1
+    folder: AI-07
+    type: file
+    disableDeletion: false
+    updateIntervalSeconds: 15
+    options:
+      path: /etc/grafana/provisioning/dashboards

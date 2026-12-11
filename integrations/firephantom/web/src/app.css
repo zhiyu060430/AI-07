@@ -476,8 +476,8 @@ body.be-dragging .be-split-v, body.be-dragging .be-split-h { background: var(--b
 .be-shelf-groups button { height: 22px; padding: 0 8px; border: 1px solid var(--be-line); border-radius: 11px; background: transparent; color: var(--be-muted); font-size: 11px; white-space: nowrap; cursor: pointer; }
 .be-shelf-groups button.on { border-color: var(--be-accent); background: var(--be-accent); color: #fff; }
 .be-asset { flex: none; width: 82px; display: grid; gap: 2px; padding: 3px; border: 1px solid transparent; border-radius: 4px; background: var(--be-sub); text-align: left; cursor: grab; }
-.be-asset:hover:not(:disabled) { border-color: var(--be-accent); background: var(--be-widget); }
-.be-asset:disabled { opacity: .4; cursor: not-allowed; }
+.be-asset:hover:not(:disabled):not(.is-full) { border-color: var(--be-accent); background: var(--be-widget); }
+.be-asset:disabled, .be-asset.is-full { opacity: .4; cursor: not-allowed; }
 .be-asset span { overflow: hidden; color: var(--be-text); font-size: 11px; text-overflow: ellipsis; white-space: nowrap; }
 .be-asset small { color: var(--be-muted); font-size: 10px; }
 .be-asset-thumb { width: 100%; aspect-ratio: 1; display: block; border-radius: 3px; background: #18231f; object-fit: contain; }

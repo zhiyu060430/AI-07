@@ -30,7 +30,7 @@ from firephantom.physics.simulation import (
 
 # Same gap the camera shaft cuts out of inert obstacles.
 SHAFT_HALF = 1.0
-MAX_PACKAGES = 8
+MAX_PACKAGES = 24
 MAX_LIGHTS = 8
 MAX_STRUCTURES = 24
 MIN_STRUCTURE_M = 0.05
