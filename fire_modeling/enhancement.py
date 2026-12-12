@@ -1,10 +1,17 @@
 """Classical and real diffusion adapters; no silent model substitution."""
 
+import math
 from pathlib import Path
 import numpy as np
 from PIL import Image, ImageEnhance, ImageFilter
 
 from .io import sha256
+
+DEFAULT_NEGATIVE_PROMPT = (
+    "text, watermark, logo, duplicate flames, blurry, smudged, blotchy, "
+    "mold, stains, oil painting, illustration, cartoon, cgi, oversaturated, "
+    "distorted geometry, extra furniture, artifacts"
+)
 
 
 def photometric(image: Image.Image, seed: int):
@@ -40,7 +47,7 @@ class SafetyRejected(RuntimeError):
 
 
 class DiffusionEnhancer:
-    def __init__(self, model_dir: str, device="cpu", strength=0.25, steps=20):
+    def __init__(self, model_dir: str, device="cpu", strength=0.38, steps=28):
         path = Path(model_dir).resolve()
         if not (path / "model_index.json").is_file():
             raise ValueError(
@@ -50,7 +57,7 @@ class DiffusionEnhancer:
             raise ValueError("Diffusion strength/steps must yield at least one denoising step")
         try:
             import torch
-            from diffusers import StableDiffusionImg2ImgPipeline
+            from diffusers import DPMSolverMultistepScheduler, StableDiffusionImg2ImgPipeline
         except ImportError as exc:
             raise RuntimeError(
                 "Install the diffusion extra in this environment before requesting diffusion"
@@ -73,22 +80,30 @@ class DiffusionEnhancer:
             torch_dtype=torch.float16 if device == "cuda" else torch.float32,
             **options,
         ).to(device)
+        self.pipeline.scheduler = DPMSolverMultistepScheduler.from_config(
+            self.pipeline.scheduler.config,
+            use_karras_sigmas=True,
+        )
         self.pipeline.enable_attention_slicing()
 
     def run(
         self,
         image,
         seed,
-        prompt="a realistic environment, natural lighting, detailed surfaces",
+        prompt="a realistic photograph of an indoor room, natural lighting, subtle surface detail",
         mask=None,
+        guidance_scale=7.0,
+        negative_prompt=DEFAULT_NEGATIVE_PROMPT,
     ):
+        effective_steps = max(self.steps, min(40, math.ceil(8 / self.strength)))
         generator = self.torch.Generator(device=self.device).manual_seed(seed)
         result = self.pipeline(
             prompt=prompt,
-            negative_prompt="text, watermark, duplicate flames",
+            negative_prompt=negative_prompt,
             image=image,
             strength=self.strength,
-            num_inference_steps=self.steps,
+            num_inference_steps=effective_steps,
+            guidance_scale=guidance_scale,
             generator=generator,
         )
         if result.nsfw_content_detected and any(result.nsfw_content_detected):
@@ -106,7 +121,9 @@ class DiffusionEnhancer:
             else "stable_diffusion_img2img",
             "seed": seed,
             "strength": self.strength,
-            "steps": self.steps,
+            "steps": effective_steps,
+            "guidance_scale": guidance_scale,
+            "scheduler": "DPMSolverMultistepScheduler_karras",
             "prompt": prompt,
             "model_files_sha256": self.fingerprint,
             "flame_pixels_preserved": protected,

@@ -88,13 +88,29 @@ def enhance(source, output, model, device):
         for sample in list(manifest["samples"]):
             if not sample["expected_fire"]:
                 continue
-            prompt = (
-                "a sharp photograph of a warehouse interior, concrete floor, natural lighting"
-                if manifest["config"]["scene_type"] == "indoor"
-                else "a sharp photograph of an industrial outdoor yard, detailed pavement, natural lighting"
-            )
+            cfg = manifest.get("config", {})
+            scenario = (cfg.get("editor_scene") or {}).get("scenario")
+            if cfg.get("scene_type") == "indoor":
+                prompt = (
+                    "a realistic indoor photograph of a room interior, subtle natural wall "
+                    "plaster and floor texture, warm firelight reflections and soft shadows"
+                )
+            elif scenario == "林区火灾":
+                prompt = (
+                    "a realistic outdoor photograph of a forest fire scene, natural trees, "
+                    "soil and dry brush, realistic lighting and shadows"
+                )
+            else:
+                prompt = (
+                    "a realistic photograph of an outdoor industrial fire scene, detailed "
+                    "concrete pavement and structures, realistic lighting and shadows"
+                )
             if sample.get("weather") == "fog":
-                prompt += ", overcast misty surroundings"
+                prompt += (
+                    ", light indoor smoke haze"
+                    if cfg.get("scene_type") == "indoor"
+                    else ", overcast misty surroundings"
+                )
             try:
                 with (
                     Image.open(source / sample["image"]) as original,

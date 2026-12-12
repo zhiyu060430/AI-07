@@ -234,8 +234,8 @@ def build_plan(sources, options, *, frame_sha256=None):
         "modes": [],
         "variants": 1,
         "controlnet": False,
-        "strength": 0.45,
-        "steps": 24,
+        "strength": 0.55,
+        "steps": 28,
     }
     o = {**defaults, **options}
     o["profile"] = RenderProfile.parse(o.get("profile")).to_dict()

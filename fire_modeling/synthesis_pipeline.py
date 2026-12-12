@@ -381,6 +381,13 @@ def augment_plan(root, plan, engine=None):
     done = 0
     total = plan["counts"]["requested_augmented"]
     engine = engine or InpaintingEnhancer("/app/models/sd15", controlnet=options["controlnet"])
+    source_configs = {s["id"]: s.get("config", {}) for s in plan.get("sources", [])}
+    import inspect
+
+    run_params = inspect.signature(engine.run).parameters
+    accepts_scene_context = "scene_type" in run_params or any(
+        p.kind == inspect.Parameter.VAR_KEYWORD for p in run_params.values()
+    )
     cache_signature = fingerprint(
         {
             "plan": fingerprint(plan),
@@ -427,6 +434,17 @@ def augment_plan(root, plan, engine=None):
                                 print(f"复用增强候选 {sid}", flush=True)
                                 continue
                     try:
+                        cfg = source_configs.get(
+                            sample.get("source_id"), manifest.get("config", {})
+                        )
+                        extra = (
+                            {
+                                "scene_type": cfg.get("scene_type"),
+                                "scenario": (cfg.get("editor_scene") or {}).get("scenario"),
+                            }
+                            if accepts_scene_context
+                            else {}
+                        )
                         result, label, metadata = engine.run(
                             image,
                             mask,
@@ -436,6 +454,7 @@ def augment_plan(root, plan, engine=None):
                             weather=sample["weather"],
                             strength=options["strength"],
                             steps=options["steps"],
+                            **extra,
                         )
                     except (ValueError, SafetyRejected) as exc:
                         rejected.append(
