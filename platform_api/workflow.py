@@ -2,6 +2,7 @@
 
 import hashlib
 import json
+import os
 from collections import Counter
 from fastapi import APIRouter, Depends
 from sqlalchemy import select
@@ -471,7 +472,7 @@ def detector_comparison(
         "batch": data.get("batch", 4),
         "imgsz": data.get("imgsz", 384),
         "seed": data.get("seed", 42),
-        "device": "0",
+        "device": "cpu" if os.getenv("AI07_GPU_ENABLED") == "0" else "0",
     }
     for k, lo, hi in [
         ("epochs", 1, 50),

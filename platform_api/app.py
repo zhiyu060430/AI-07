@@ -776,13 +776,8 @@ def jobs(project: str, user=Depends(current_user), db=Depends(db_session)):
 
 
 def enqueue(db, project, user, payload, kind="generate"):
-    if kind == "detector-inference" and os.getenv("AI07_GPU_ENABLED") == "0":
-        raise ValueError(
-            "当前部署未启用检测运行环境；请使用 start.ps1 -Gpu / start.sh --gpu 后重试"
-        )
     if os.getenv("AI07_GPU_ENABLED") == "0" and (
-        kind == "detector-pair"
-        or (payload.get("enhance") and payload.get("route") == "physics")
+        payload.get("enhance") and payload.get("route") == "physics"
     ):
         raise ValueError(
             "当前部署未启用GPU环境；请关闭扩散增强，或使用 start.ps1 -Gpu / start.sh --gpu 准备GPU依赖后重试"
