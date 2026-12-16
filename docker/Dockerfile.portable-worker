@@ -19,7 +19,9 @@ COPY --from=engines /opt/blender /opt/blender
 COPY docker/fds /usr/local/bin/fds
 RUN chmod +x /usr/local/bin/fds && ln -s /opt/blender/blender /usr/local/bin/blender
 COPY docker/requirements-platform.in /app/requirements-platform.in
-RUN --mount=type=cache,target=/root/.cache/pip pip install -r requirements-platform.in fdsreader==1.14.0
+RUN --mount=type=cache,target=/root/.cache/pip pip install -r requirements-platform.in fdsreader==1.14.0 \
+ && (python -c "import torch, torchvision, pytorch_fid" 2>/dev/null \
+     || pip install --extra-index-url https://download.pytorch.org/whl/cpu torch==2.7.1+cpu torchvision==0.22.1+cpu pytorch-fid==0.3.0)
 COPY --from=api /app/platform_api /app/platform_api
 COPY --from=api /app/fire_modeling /app/fire_modeling
 COPY --from=api /app/integrations /app/integrations

@@ -781,7 +781,7 @@ def enqueue(db, project, user, payload, kind="generate"):
             "当前部署未启用检测运行环境；请使用 start.ps1 -Gpu / start.sh --gpu 后重试"
         )
     if os.getenv("AI07_GPU_ENABLED") == "0" and (
-        kind in {"fid", "detector-pair"}
+        kind == "detector-pair"
         or (payload.get("enhance") and payload.get("route") == "physics")
     ):
         raise ValueError(

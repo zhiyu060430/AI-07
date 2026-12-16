@@ -90,7 +90,7 @@ function Test-PreparedRuntime {
     foreach($image in @("${Project}-api:local","${Project}-worker:local")){
         if(-not(Test-LocalImage $image 'linux/amd64')){return $false}
     }
-    $probe="import os,importlib.util;from pathlib import Path;gpu=os.getenv('AI07_CHECK_GPU')=='1';cuda=bool(__import__('torch').version.cuda) if importlib.util.find_spec('torch') else False;paths=['/app/artifacts/scene-assets/library/wooden_crate_01.glb'];paths+=['/app/models/sd15/model_index.json','/app/models/sd15/unet/diffusion_pytorch_model.fp16.safetensors','/app/models/controlnet-depth/config.json','/app/models/controlnet-depth/diffusion_pytorch_model.fp16.safetensors','/app/models/yolo11n.pt','/app/artifacts/torch-cache/hub/checkpoints/pt_inception-2015-12-05-6726825d.pth'] if gpu else [];print('ready' if cuda==gpu and all(Path(p).is_file() for p in paths) else 'missing')"
+    $probe="import os,importlib.util;from pathlib import Path;gpu=os.getenv('AI07_CHECK_GPU')=='1';cuda=bool(__import__('torch').version.cuda) if importlib.util.find_spec('torch') else False;fid=bool(importlib.util.find_spec('pytorch_fid'));paths=['/app/artifacts/scene-assets/library/wooden_crate_01.glb','/app/artifacts/torch-cache/hub/checkpoints/pt_inception-2015-12-05-6726825d.pth'];paths+=['/app/models/sd15/model_index.json','/app/models/sd15/unet/diffusion_pytorch_model.fp16.safetensors','/app/models/controlnet-depth/config.json','/app/models/controlnet-depth/diffusion_pytorch_model.fp16.safetensors','/app/models/yolo11n.pt'] if gpu else [];print('ready' if cuda==gpu and fid and all(Path(p).is_file() for p in paths) else 'missing')"
     $result=& docker run --rm --platform linux/amd64 --pull never --entrypoint python -e "AI07_CHECK_GPU=$env:AI07_GPU" --mount "type=volume,source=${Project}_models,target=/app/models,readonly" --mount "type=volume,source=${Project}_artifacts,target=/app/artifacts,readonly" "${Project}-worker:local" -c $probe
     if($LASTEXITCODE -ne 0){throw 'Cannot check the prepared runtime'}
     return $result -eq 'ready'
@@ -105,9 +105,10 @@ switch($Action){
         if($prepare){
             Build-Compose --profile setup build assets platform-api
             if(-not(Test-LocalImage "${Project}-engines:fds6.11.1-blender4.5.3" 'linux/amd64')){Build-Compose --profile setup build engines}
+            Invoke-Compose --profile setup run --rm --no-deps --pull never assets --only fid
             if($env:AI07_GPU -eq '1'){
                 Build-Compose --profile gpu build gpu
-                foreach($asset in @('sd15','controlnet-depth','yolo','fid')){Invoke-Compose --profile setup run --rm --no-deps --pull never assets --only $asset}
+                foreach($asset in @('sd15','controlnet-depth','yolo')){Invoke-Compose --profile setup run --rm --no-deps --pull never assets --only $asset}
             }
             Build-Compose build worker platform-web
             Invoke-Compose run --rm --no-deps --pull never --entrypoint blender worker --background --python /app/tools/create-scene-models.py

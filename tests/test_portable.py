@@ -81,3 +81,20 @@ def test_cpu_deployment_rejects_unprepared_gpu_job(client, monkeypatch):
     data.update(route="physics", enhance=True)
     result = client.post("/api/projects/ai07/jobs", json=data)
     assert result.status_code == 400 and "GPU" in result.json()["detail"]
+
+
+def test_cpu_deployment_allows_fid_job(client, monkeypatch):
+    monkeypatch.setenv("AI07_GPU_ENABLED", "0")
+    login(client)
+    from platform_api import app as web
+
+    with web.Session() as db:
+        user = db.query(web.User).first()
+        job = web.enqueue(
+            db,
+            "ai07",
+            user,
+            {"idempotency_key": "cpu-fid-allowed-1", "real_path": "a", "synthetic_path": "b"},
+            "fid",
+        )
+    assert job["kind"] == "fid" and job["status"] == "queued"
