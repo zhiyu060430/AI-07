@@ -31,8 +31,9 @@ with log.open('a') as f:f.write(json.dumps(a)+'\\n')
 mode=os.environ.get('STARTUP_TEST_MODE','cached')
 if a[:1]==['info']:print('29.3.1')
 elif a[:2]==['image','inspect']:
-    if mode!='cached' and a[2].endswith('-api:local'):sys.exit(1)
-    print('sha256:test-local-image')
+    if mode=='retry' and a[2].endswith('-api:local'):sys.exit(1)
+    wrong = (mode=='arm-api' and a[2].endswith('-api:local')) or (mode=='arm-engines' and '-engines:' in a[2])
+    print('linux/arm64' if wrong else 'linux/amd64')
 elif a[:1]==['pull']:raise AssertionError('Cached images must not be pulled')
 elif a[:1]==['run']:
     if '-i' in a:
@@ -109,3 +110,20 @@ def test_first_preparation_retries_registry_eof(launcher):
     calls = [json.loads(line) for line in log.read_text().splitlines()]
     assert sum(a[:1] == ["compose"] and "build" in a and "assets" in a for a in calls) == 2
     assert "retrying" in result.stdout.lower() + result.stderr.lower()
+
+
+@pytest.mark.parametrize("mode", ["arm-api", "arm-engines"])
+def test_rebuild_incompatible_cached_images(launcher, mode):
+    project, command, env, log = launcher
+    env["STARTUP_TEST_MODE"] = mode
+    if mode == "arm-engines":
+        command.append("-Rebuild" if os.name == "nt" else "--rebuild")
+    result = subprocess.run(
+        command, cwd=project, env=env, capture_output=True, text=True, timeout=40
+    )
+    assert result.returncode == 0, result.stdout + result.stderr
+    calls = [json.loads(line) for line in log.read_text().splitlines()]
+    builds = [a for a in calls if "build" in a]
+    assert any("platform-api" in a for a in builds)
+    assert any("engines" in a for a in builds) == (mode == "arm-engines")
+    assert any("worker" in a for a in builds)

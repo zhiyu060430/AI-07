@@ -73,12 +73,15 @@ compose() {
     fi
 }
 start_services() { compose up -d --wait --no-build --pull never platform-web platform-api worker annotation-platform; }
+has_amd64_image() {
+    [ "$(docker image inspect "$1" --format '{{.Os}}/{{.Architecture}}' 2>/dev/null)" = linux/amd64 ]
+}
 runtime_ready() {
-    for image in api web worker;do
-        docker image inspect "${project}-${image}:local" >/dev/null 2>&1 || return 1
-    done
+    docker image inspect "${project}-web:local" >/dev/null 2>&1 || return 1
+    has_amd64_image "${project}-api:local" || return 1
+    has_amd64_image "${project}-worker:local" || return 1
     probe="import os,importlib.util;from pathlib import Path;gpu=os.getenv('AI07_CHECK_GPU')=='1';cuda=bool(__import__('torch').version.cuda) if importlib.util.find_spec('torch') else False;paths=['/app/artifacts/scene-assets/library/wooden_crate_01.glb'];paths+=['/app/models/sd15/model_index.json','/app/models/sd15/unet/diffusion_pytorch_model.fp16.safetensors','/app/models/controlnet-depth/config.json','/app/models/controlnet-depth/diffusion_pytorch_model.fp16.safetensors','/app/models/yolo11n.pt','/app/artifacts/torch-cache/hub/checkpoints/pt_inception-2015-12-05-6726825d.pth'] if gpu else [];print('ready' if cuda==gpu and all(Path(p).is_file() for p in paths) else 'missing')"
-    result=$(docker run --rm --pull never --entrypoint python -e "AI07_CHECK_GPU=$AI07_GPU" \
+    result=$(docker run --rm --platform linux/amd64 --pull never --entrypoint python -e "AI07_CHECK_GPU=$AI07_GPU" \
         --mount "type=volume,source=${project}_models,target=/app/models,readonly" \
         --mount "type=volume,source=${project}_artifacts,target=/app/artifacts,readonly" "${project}-worker:local" -c "$probe") || return 1
     [ "$result" = ready ]
@@ -92,7 +95,7 @@ case "$action" in
         elif ! runtime_ready;then prepare=1;fi
         if [ "$prepare" = 1 ];then
             retry_download compose --profile setup build assets platform-api
-            if ! docker image inspect "${project}-engines:fds6.11.1-blender4.5.3" >/dev/null 2>&1;then retry_download compose --profile setup build engines;fi
+            if ! has_amd64_image "${project}-engines:fds6.11.1-blender4.5.3";then retry_download compose --profile setup build engines;fi
             if [ "$AI07_GPU" = 1 ]; then
                 retry_download compose --profile gpu build gpu
                 for asset in sd15 controlnet-depth yolo fid;do compose --profile setup run --rm --no-deps --pull never assets --only "$asset";done

@@ -17,7 +17,9 @@ services:
       timeout: 3s
       retries: 30
     restart: unless-stopped
+  # The worker uses the API image as its CPU base and runs x86-64 FDS and Blender.
   platform-api:
+    platform: linux/amd64
     build:
       context: .
       dockerfile: docker/Dockerfile.platform
@@ -59,6 +61,7 @@ services:
       platform-api: {condition: service_healthy}
     restart: unless-stopped
   worker:
+    platform: linux/amd64
     build:
       context: .
       dockerfile: docker/Dockerfile.portable-worker
@@ -113,18 +116,21 @@ services:
       - models:/app/models
       - artifacts:/app/artifacts
   engines:
+    platform: linux/amd64
     profiles: [setup]
     build:
       context: .
       dockerfile: docker/Dockerfile.portable-engines
     image: ${COMPOSE_PROJECT_NAME:-ai07-portable}-engines:fds6.11.1-blender4.5.3
   gpu:
+    platform: linux/amd64
     profiles: [gpu]
     build:
       context: .
       dockerfile: docker/Dockerfile.gpu
     image: ${COMPOSE_PROJECT_NAME:-ai07-portable}-gpu:local
   backup:
+    platform: linux/amd64
     profiles: [tools]
     image: ${COMPOSE_PROJECT_NAME:-ai07-portable}-api:local
     environment: *api-env
