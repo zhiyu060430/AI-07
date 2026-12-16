@@ -7,7 +7,7 @@ name = "ai07-fire-modeling"
 version = "0.1.0"
 description = "Traceable fire dataset modeling and evaluation pipeline"
 requires-python = ">=3.11"
-dependencies = ["numpy>=1.24,<3", "Pillow>=10,<13", "scipy>=1.10,<2"]
+dependencies = ["numpy>=1.24,<3", "Pillow>=10,<13", "scipy>=1.10,<1.16"]
 
 [project.optional-dependencies]
 simulation = ["fdsreader==1.14.0"]
